@@ -1,0 +1,650 @@
+package com.example.ui
+
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.LocalMovies
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.R
+import com.example.ui.components.Carousel
+import com.example.ui.components.CarouselStyle
+import com.example.ui.components.SettingsSheet
+import com.example.ui.components.SwipeToFavorite
+import com.example.ui.theme.AccentGreen
+import com.example.ui.theme.CrispText
+import com.example.ui.theme.DeepGreen
+import com.example.ui.theme.GlassPanel
+import com.example.ui.theme.MutedGrey
+import com.example.ui.theme.ObsidianBackground
+
+private enum class PhotoPickTarget {
+    WATCHING_CARD,
+    FAVORITES_BG,
+    WATCHING_BG
+}
+
+/**
+ * Single-screen mobile-first viewport for Poster Box.
+ * Fits edge-to-edge within the device viewport (max-width 440.dp centered) with zero page scroll.
+ */
+@Composable
+fun PosterBoxScreen(
+    viewModel: PosterViewModel = viewModel()
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    val reducedMotion = remember(context) {
+        try {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) == 0f
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    var pickTarget by remember { mutableStateOf(PhotoPickTarget.WATCHING_CARD) }
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            when (pickTarget) {
+                PhotoPickTarget.WATCHING_CARD -> viewModel.addPhotoToCurrentWatching(uri)
+                PhotoPickTarget.FAVORITES_BG -> viewModel.setFavoritesBackground(uri)
+                PhotoPickTarget.WATCHING_BG -> viewModel.setWatchingBackground(uri)
+            }
+        }
+    }
+
+    fun launchPhotoPicker(target: PhotoPickTarget) {
+        pickTarget = target
+        photoPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBackground),
+        contentAlignment = Alignment.Center
+    ) {
+        // Phone-sized centered container (max-width 440.dp)
+        Column(
+            modifier = Modifier
+                .widthIn(max = 440.dp)
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            // 1. HEADER
+            PosterBoxHeader(
+                realFavoritesCount = uiState.realFavoritesCount,
+                watchingCount = uiState.watching.size
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // 2. FAVORITES SECTION (slightly larger)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1.12f)
+            ) {
+                Text(
+                    text = stringResource(R.string.section_favorites),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = CrispText
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clipToBounds(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    // Soft green glow circle behind center card
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val glowRadius = size.minDimension * 0.56f
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    AccentGreen.copy(alpha = 0.24f),
+                                    DeepGreen.copy(alpha = 0.14f),
+                                    Color.Transparent
+                                ),
+                                center = center,
+                                radius = glowRadius
+                            ),
+                            radius = glowRadius,
+                            center = center
+                        )
+                    }
+
+                    Carousel(
+                        cards = uiState.favorites,
+                        centerIndex = uiState.favoritesCenterIndex,
+                        isCenterFlipped = uiState.isFavoritesCenterFlipped,
+                        style = CarouselStyle.FANNED,
+                        heightFraction = 0.88f,
+                        enableSideBlur = uiState.settings.sideCardsBlur,
+                        customBackgroundPath = uiState.settings.favoritesBgPath,
+                        reducedMotion = reducedMotion,
+                        testTagPrefix = "favorites",
+                        onSelectIndex = viewModel::selectFavoritesIndex,
+                        onFlipCenter = viewModel::toggleFavoritesCenterFlip,
+                        onInteractionChange = viewModel::setFavoritesUserTouching
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                FavoritesDotsIndicator(
+                    count = uiState.favorites.size,
+                    activeIndex = uiState.favoritesCenterIndex,
+                    reducedMotion = reducedMotion,
+                    onDotClick = viewModel::selectFavoritesIndex
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // 3. WATCHING SECTION (medium size)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1.0f)
+            ) {
+                Text(
+                    text = stringResource(R.string.section_watching),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = CrispText
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clipToBounds(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (uiState.watching.isEmpty()) {
+                        WatchingEmptyState()
+                    } else {
+                        // Slowly rotating conic-gradient green glow faded at edges with radial overlay
+                        WatchingConicGlow(
+                            animateRotation = uiState.settings.glowRotation && !reducedMotion
+                        )
+
+                        Carousel(
+                            cards = uiState.watching,
+                            centerIndex = uiState.watchingCenterIndex,
+                            isCenterFlipped = uiState.isWatchingCenterFlipped,
+                            style = CarouselStyle.STANDARD,
+                            heightFraction = uiState.settings.watchingCardSize.heightFraction,
+                            enableSideBlur = uiState.settings.sideCardsBlur,
+                            customBackgroundPath = uiState.settings.watchingBgPath,
+                            reducedMotion = reducedMotion,
+                            testTagPrefix = "watching",
+                            onSelectIndex = viewModel::selectWatchingIndex,
+                            onFlipCenter = viewModel::toggleWatchingCenterFlip,
+                            centerFrontOverlay = { card, cardWidth ->
+                                SwipeToFavorite(
+                                    cardId = card.id,
+                                    cardWidth = cardWidth,
+                                    reducedMotion = reducedMotion,
+                                    onSwipedToFavorite = { viewModel.favoriteWatchingCard(card.id) },
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // 4. BOTTOM PILL BAR (always visible)
+            BottomPillBar(
+                onRemoveClick = viewModel::removeCenterWatchingCard,
+                onAddPhotoClick = { launchPhotoPicker(PhotoPickTarget.WATCHING_CARD) },
+                onSettingsClick = viewModel::openSettings
+            )
+        }
+
+        // Top green toast notification
+        TopGreenToast(
+            message = uiState.activeToast?.message,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 10.dp, start = 20.dp, end = 20.dp)
+                .zIndex(30f)
+        )
+
+        // Settings bottom sheet
+        SettingsSheet(
+            isOpen = uiState.isSettingsOpen,
+            settings = uiState.settings,
+            onDismiss = viewModel::closeSettings,
+            onAutoRotateChange = viewModel::setAutoRotate,
+            onRotationSpeedChange = viewModel::setRotationSpeed,
+            onSideCardsBlurChange = viewModel::setSideCardsBlur,
+            onGlowRotationChange = viewModel::setGlowRotation,
+            onWatchingCardSizeChange = viewModel::setWatchingCardSize,
+            onPickFavoritesBg = { launchPhotoPicker(PhotoPickTarget.FAVORITES_BG) },
+            onRemoveFavoritesBg = viewModel::removeFavoritesBackground,
+            onPickWatchingBg = { launchPhotoPicker(PhotoPickTarget.WATCHING_BG) },
+            onRemoveWatchingBg = viewModel::removeWatchingBackground
+        )
+    }
+}
+
+@Composable
+private fun PosterBoxHeader(
+    realFavoritesCount: Int,
+    watchingCount: Int
+) {
+    val favCd = stringResource(R.string.cd_favorites_count, realFavoritesCount)
+    val watchCd = stringResource(R.string.cd_watching_count, watchingCount)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = stringResource(R.string.app_name),
+            style = MaterialTheme.typography.headlineSmall,
+            color = CrispText
+        )
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            HeaderCounterChip(
+                icon = Icons.Rounded.Star,
+                count = realFavoritesCount,
+                description = favCd,
+                testTag = "favorites_counter_chip"
+            )
+            HeaderCounterChip(
+                icon = Icons.Rounded.Movie,
+                count = watchingCount,
+                description = watchCd,
+                testTag = "watching_counter_chip"
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeaderCounterChip(
+    icon: ImageVector,
+    count: Int,
+    description: String,
+    testTag: String
+) {
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(GlassPanel)
+            .border(1.dp, AccentGreen.copy(alpha = 0.28f), CircleShape)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .semantics { contentDescription = description }
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = AccentGreen,
+            modifier = Modifier.size(15.dp)
+        )
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.labelLarge,
+            color = CrispText
+        )
+    }
+}
+
+@Composable
+private fun FavoritesDotsIndicator(
+    count: Int,
+    activeIndex: Int,
+    reducedMotion: Boolean,
+    onDotClick: (Int) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        repeat(count) { index ->
+            val isActive = index == activeIndex
+            val dotWidth by animateDpAsState(
+                targetValue = if (isActive) 18.dp else 6.dp,
+                animationSpec = if (reducedMotion) snap() else tween(260),
+                label = "dot_width"
+            )
+            val dotColor by animateColorAsState(
+                targetValue = if (isActive) AccentGreen else MutedGrey.copy(alpha = 0.45f),
+                animationSpec = if (reducedMotion) snap() else tween(260),
+                label = "dot_color"
+            )
+
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 3.dp)
+                    .size(width = dotWidth, height = 6.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+                    .clickable { onDotClick(index) }
+                    .testTag("favorites_dot_$index")
+            )
+        }
+    }
+}
+
+@Composable
+private fun WatchingConicGlow(
+    animateRotation: Boolean
+) {
+    val angle = if (animateRotation) {
+        val transition = rememberInfiniteTransition(label = "conic_glow")
+        val animatedAngle by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 12000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "conic_angle"
+        )
+        animatedAngle
+    } else {
+        0f
+    }
+
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val glowRadius = size.minDimension * 0.54f
+        rotate(degrees = angle, pivot = center) {
+            drawCircle(
+                brush = Brush.sweepGradient(
+                    colors = listOf(
+                        AccentGreen.copy(alpha = 0.28f),
+                        DeepGreen.copy(alpha = 0.12f),
+                        ObsidianBackground.copy(alpha = 0.1f),
+                        AccentGreen.copy(alpha = 0.22f),
+                        DeepGreen.copy(alpha = 0.16f),
+                        AccentGreen.copy(alpha = 0.28f)
+                    ),
+                    center = center
+                ),
+                radius = glowRadius,
+                center = center
+            )
+        }
+        // Radial overlay fades the conic edges smoothly into #0F0F0F without mask-image or blur
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    ObsidianBackground.copy(alpha = 0.65f),
+                    ObsidianBackground
+                ),
+                center = center,
+                radius = glowRadius
+            ),
+            radius = glowRadius,
+            center = center
+        )
+    }
+}
+
+@Composable
+private fun WatchingEmptyState() {
+    Column(
+        modifier = Modifier
+            .widthIn(max = 260.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(GlassPanel.copy(alpha = 0.8f))
+            .border(1.dp, AccentGreen.copy(alpha = 0.28f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 20.dp, vertical = 18.dp)
+            .testTag("watching_empty_state"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.LocalMovies,
+            contentDescription = null,
+            tint = AccentGreen,
+            modifier = Modifier.size(32.dp)
+        )
+        Text(
+            text = stringResource(R.string.empty_watching_message),
+            style = MaterialTheme.typography.bodyMedium,
+            color = CrispText,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun BottomPillBar(
+    onRemoveClick: () -> Unit,
+    onAddPhotoClick: () -> Unit,
+    onSettingsClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(CircleShape)
+            .background(GlassPanel)
+            .border(1.dp, MutedGrey.copy(alpha = 0.22f), CircleShape)
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Remove button (transparent on glass pill)
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onRemoveClick)
+                .padding(horizontal = 8.dp)
+                .testTag("bottom_remove_button"),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.DeleteOutline,
+                contentDescription = null,
+                tint = CrispText,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = stringResource(R.string.action_remove),
+                style = MaterialTheme.typography.labelLarge,
+                color = CrispText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        // Middle "+ Photo" button (solid AccentGreen with dark icon/text)
+        Row(
+            modifier = Modifier
+                .weight(1.15f)
+                .height(48.dp)
+                .clip(CircleShape)
+                .background(AccentGreen)
+                .clickable(onClick = onAddPhotoClick)
+                .padding(horizontal = 10.dp)
+                .testTag("bottom_add_photo_button"),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AddPhotoAlternate,
+                contentDescription = null,
+                tint = ObsidianBackground,
+                modifier = Modifier.size(19.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = stringResource(R.string.action_add_photo),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = ObsidianBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        // Settings button (transparent on glass pill)
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onSettingsClick)
+                .padding(horizontal = 8.dp)
+                .testTag("bottom_settings_button"),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Settings,
+                contentDescription = null,
+                tint = CrispText,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = stringResource(R.string.action_settings),
+                style = MaterialTheme.typography.labelLarge,
+                color = CrispText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun TopGreenToast(
+    message: String?,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = message != null,
+        enter = slideInVertically { -it } + fadeIn(),
+        exit = slideOutVertically { -it } + fadeOut(),
+        modifier = modifier
+    ) {
+        if (message != null) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(AccentGreen)
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
+                    .testTag("top_toast")
+            ) {
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = ObsidianBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
