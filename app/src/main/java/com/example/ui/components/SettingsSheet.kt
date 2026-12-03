@@ -2,6 +2,9 @@ package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -9,6 +12,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,15 +42,31 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.R
@@ -60,6 +80,8 @@ import com.example.ui.theme.DeepGreen
 import com.example.ui.theme.GlassPanel
 import com.example.ui.theme.MutedGrey
 import com.example.ui.theme.ObsidianBackground
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
@@ -114,10 +136,101 @@ fun SettingsSheet(
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut()
         ) {
+            val density = LocalDensity.current
+            val scope = rememberCoroutineScope()
+            val scrollState = rememberScrollState()
+            var sheetOffsetY by remember { mutableFloatStateOf(0f) }
+            var settleJob by remember { mutableStateOf<Job?>(null) }
+            var isHandleDragging by remember { mutableStateOf(false) }
+            val latestOnDismiss by rememberUpdatedState(onDismiss)
+            val dismissThresholdPx = with(density) { 100.dp.toPx() }
+            val dismissVelocityPx = with(density) { 750.dp.toPx() }
+
+            LaunchedEffect(isOpen) {
+                if (isOpen) {
+                    settleJob?.cancel()
+                    sheetOffsetY = 0f
+                    isHandleDragging = false
+                }
+            }
+
+            fun settleSheet(velocityY: Float) {
+                isHandleDragging = false
+                if (sheetOffsetY >= dismissThresholdPx ||
+                    (sheetOffsetY > 24f && velocityY >= dismissVelocityPx)
+                ) {
+                    settleJob?.cancel()
+                    latestOnDismiss()
+                } else if (sheetOffsetY > 0f) {
+                    settleJob?.cancel()
+                    settleJob = scope.launch {
+                        animate(
+                            initialValue = sheetOffsetY,
+                            targetValue = 0f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        ) { value, _ ->
+                            sheetOffsetY = value
+                        }
+                    }
+                }
+            }
+
+            val nestedScrollConnection = remember(dismissThresholdPx, dismissVelocityPx) {
+                object : NestedScrollConnection {
+                    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                        if (sheetOffsetY > 0f && source == NestedScrollSource.UserInput) {
+                            settleJob?.cancel()
+                            val next = (sheetOffsetY + available.y).coerceAtLeast(0f)
+                            val consumedY = next - sheetOffsetY
+                            sheetOffsetY = next
+                            isHandleDragging = next > 0f
+                            return Offset(0f, consumedY)
+                        }
+                        return Offset.Zero
+                    }
+
+                    override fun onPostScroll(
+                        consumed: Offset,
+                        available: Offset,
+                        source: NestedScrollSource
+                    ): Offset {
+                        if (available.y > 0f && source == NestedScrollSource.UserInput) {
+                            settleJob?.cancel()
+                            isHandleDragging = true
+                            sheetOffsetY = (sheetOffsetY + available.y).coerceAtLeast(0f)
+                            return Offset(0f, available.y)
+                        }
+                        return Offset.Zero
+                    }
+
+                    override suspend fun onPreFling(available: Velocity): Velocity {
+                        if (sheetOffsetY > 0f) {
+                            settleSheet(available.y)
+                            return available
+                        }
+                        return Velocity.Zero
+                    }
+
+                    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                        if (sheetOffsetY > 0f) {
+                            settleSheet(available.y)
+                        }
+                        return Velocity.Zero
+                    }
+                }
+            }
+
             Column(
                 modifier = Modifier
                     .widthIn(max = 440.dp)
                     .fillMaxWidth()
+                    .statusBarsPadding()
+                    .graphicsLayer {
+                        translationY = sheetOffsetY
+                    }
                     .clip(SheetShape)
                     .background(GlassPanel)
                     .border(
@@ -130,50 +243,92 @@ fun SettingsSheet(
                         indication = null,
                         onClick = {}
                     )
-                    .statusBarsPadding()
+                    .nestedScroll(nestedScrollConnection)
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 16.dp)
-                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
             ) {
-                // Drag handle
-                Box(
+                // Pinned top drag handle + title bar: swiping down anywhere here closes the sheet
+                Column(
                     modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .size(width = 40.dp, height = 4.dp)
-                        .clip(CircleShape)
-                        .background(MutedGrey.copy(alpha = 0.45f))
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Title row + X close button
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .fillMaxWidth()
+                        .pointerInput(dismissThresholdPx, dismissVelocityPx) {
+                            val tracker = VelocityTracker()
+                            var cumulativeDragY = 0f
+                            detectVerticalDragGestures(
+                                onDragStart = {
+                                    settleJob?.cancel()
+                                    isHandleDragging = true
+                                    cumulativeDragY = sheetOffsetY
+                                    tracker.resetTracking()
+                                },
+                                onDragEnd = {
+                                    val velocityY = tracker.calculateVelocity().y
+                                    settleSheet(velocityY)
+                                },
+                                onDragCancel = {
+                                    settleSheet(0f)
+                                },
+                                onVerticalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    cumulativeDragY += dragAmount
+                                    tracker.addPosition(change.uptimeMillis, Offset(0f, cumulativeDragY))
+                                    sheetOffsetY = (sheetOffsetY + dragAmount).coerceAtLeast(0f)
+                                }
+                            )
+                        }
+                        .padding(top = 12.dp, bottom = 10.dp)
+                        .testTag("settings_drag_handle_area")
                 ) {
-                    Text(
-                        text = stringResource(R.string.settings_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = CrispText
-                    )
-                    IconButton(
-                        onClick = onDismiss,
+                    // Drag handle pill (centered inside generous touch target)
+                    Box(
                         modifier = Modifier
-                            .size(48.dp)
+                            .align(Alignment.CenterHorizontally)
+                            .size(width = if (isHandleDragging) 52.dp else 44.dp, height = 5.dp)
                             .clip(CircleShape)
-                            .background(ObsidianBackground.copy(alpha = 0.5f))
-                            .testTag("settings_close_button")
+                            .background(
+                                if (isHandleDragging) AccentGreen.copy(alpha = 0.85f)
+                                else MutedGrey.copy(alpha = 0.55f)
+                            )
+                            .testTag("settings_drag_handle")
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Title row + X close button
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.settings_close_cd),
-                            tint = CrispText
+                        Text(
+                            text = stringResource(R.string.settings_title),
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = CrispText
                         )
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(ObsidianBackground.copy(alpha = 0.5f))
+                                .testTag("settings_close_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.settings_close_cd),
+                                tint = CrispText
+                            )
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(scrollState)
+                        .padding(top = 4.dp, bottom = 16.dp)
+                ) {
 
                 val isHinglish = settings.language == AppLanguage.HINGLISH
 
@@ -279,6 +434,7 @@ fun SettingsSheet(
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
+                }
             }
         }
     }
