@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
+import com.example.model.AppLanguage
 import com.example.model.PosterCard
 import com.example.model.PosterSettings
 import com.example.model.RotationSpeed
@@ -52,11 +53,12 @@ class PosterRepository(private val context: Context) {
             } else {
                 val root = JSONObject(raw)
                 val favorites = parseCards(root.optJSONArray("favorites"))
-                    .let { ensureMinimumFavorites(it) }
+                    .filterNot { it.isPlaceholder }
                 val watching = parseCards(root.optJSONArray("watching"))
                 val settings = parseSettings(root.optJSONObject("settings"))
-                val favIdx = root.optInt("favoritesCenterIndex", 0)
-                    .coerceIn(0, (favorites.size - 1).coerceAtLeast(0))
+                val favIdx = if (favorites.isEmpty()) 0 else {
+                    root.optInt("favoritesCenterIndex", 0).coerceIn(0, favorites.lastIndex)
+                }
                 val watchIdx = if (watching.isEmpty()) 0 else {
                     root.optInt("watchingCenterIndex", 0).coerceIn(0, watching.size - 1)
                 }
@@ -209,28 +211,16 @@ class PosterRepository(private val context: Context) {
     }
 
     private fun defaultState(): PersistedState {
-        val initialFavorites = List(MIN_FAVORITES_CARDS) {
-            PosterCard(isPlaceholder = true)
-        }
         val initialWatching = List(INITIAL_WATCHING_CARDS) {
             PosterCard(isPlaceholder = false)
         }
         return PersistedState(
-            favorites = initialFavorites,
+            favorites = emptyList(),
             watching = initialWatching,
             favoritesCenterIndex = 0,
             watchingCenterIndex = 0,
             settings = PosterSettings()
         )
-    }
-
-    private fun ensureMinimumFavorites(cards: List<PosterCard>): List<PosterCard> {
-        if (cards.size >= MIN_FAVORITES_CARDS) return cards
-        val result = cards.toMutableList()
-        while (result.size < MIN_FAVORITES_CARDS) {
-            result.add(PosterCard(isPlaceholder = true))
-        }
-        return result
     }
 
     private fun parseCards(array: JSONArray?): List<PosterCard> {
@@ -270,6 +260,9 @@ class PosterRepository(private val context: Context) {
 
     private fun parseSettings(obj: JSONObject?): PosterSettings {
         if (obj == null) return PosterSettings()
+        val language = runCatching {
+            AppLanguage.valueOf(obj.optString("language", AppLanguage.ENGLISH.name))
+        }.getOrDefault(AppLanguage.ENGLISH)
         val speed = runCatching {
             RotationSpeed.valueOf(obj.optString("rotationSpeed", RotationSpeed.NORMAL.name))
         }.getOrDefault(RotationSpeed.NORMAL)
@@ -279,6 +272,7 @@ class PosterRepository(private val context: Context) {
         val favBg = obj.optString("favoritesBgPath").takeIf { it.isNotBlank() && File(it).exists() }
         val watchBg = obj.optString("watchingBgPath").takeIf { it.isNotBlank() && File(it).exists() }
         return PosterSettings(
+            language = language,
             favoritesAutoRotate = obj.optBoolean("favoritesAutoRotate", true),
             rotationSpeed = speed,
             sideCardsBlur = obj.optBoolean("sideCardsBlur", true),
@@ -291,6 +285,7 @@ class PosterRepository(private val context: Context) {
 
     private fun serializeSettings(settings: PosterSettings): JSONObject {
         return JSONObject().apply {
+            put("language", settings.language.name)
             put("favoritesAutoRotate", settings.favoritesAutoRotate)
             put("rotationSpeed", settings.rotationSpeed.name)
             put("sideCardsBlur", settings.sideCardsBlur)
@@ -306,7 +301,6 @@ class PosterRepository(private val context: Context) {
         private const val KEY_STATE = "poster_box_state_v1"
         private const val MAX_IMAGE_HEIGHT = 600
         private const val JPEG_QUALITY = 82
-        const val MIN_FAVORITES_CARDS = 5
         const val INITIAL_WATCHING_CARDS = 6
     }
 }

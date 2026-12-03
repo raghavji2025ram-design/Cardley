@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.data.PosterRepository
+import com.example.model.AppLanguage
 import com.example.model.PosterBoxUiState
 import com.example.model.PosterCard
 import com.example.model.PosterSettings
@@ -108,8 +109,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
-     * Copies the Watching card into Favorites (replacing the first empty placeholder,
-     * or appending if none remain) and jumps Favorites to that card.
+     * Copies the Watching card into Favorites and jumps Favorites to that card.
      * Then after ~0.6s removes the card from Watching.
      */
     fun favoriteWatchingCard(cardId: String) {
@@ -124,19 +124,10 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         )
 
         _uiState.update { state ->
-            val updatedFavs = state.favorites.toMutableList()
-            val firstPlaceholderIndex = updatedFavs.indexOfFirst { it.isPlaceholder }
-            val targetFavIndex: Int
-            if (firstPlaceholderIndex >= 0) {
-                updatedFavs[firstPlaceholderIndex] = favoriteCopy
-                targetFavIndex = firstPlaceholderIndex
-            } else {
-                updatedFavs.add(favoriteCopy)
-                targetFavIndex = updatedFavs.lastIndex
-            }
+            val updatedFavs = state.favorites + favoriteCopy
             state.copy(
                 favorites = updatedFavs,
-                favoritesCenterIndex = targetFavIndex,
+                favoritesCenterIndex = updatedFavs.lastIndex,
                 isFavoritesCenterFlipped = false
             )
         }
@@ -166,13 +157,12 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
-     * Removes the current center card from Watching (and its linked copy from Favorites, if any),
-     * refilling Favorites to at least 5 placeholder cards.
+     * Removes the current center card from Watching (and its linked copy from Favorites, if any).
      */
     fun removeCenterWatchingCard() {
         val state = _uiState.value
         if (state.watching.isEmpty()) {
-            showToast(getString(R.string.empty_watching_message))
+            showToast(getLocalizedString(R.string.empty_watching_message, R.string.empty_watching_message_hi))
             return
         }
         val safeWatchIndex = state.watchingCenterIndex.coerceIn(0, state.watching.lastIndex)
@@ -189,11 +179,10 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             // Remove any Favorites copy linked to this Watching card
             val updatedFavs = current.favorites.filterNot {
                 it.sourceWatchingId == removedCard.id || it.id == removedCard.id
-            }.toMutableList()
-            while (updatedFavs.size < PosterRepository.MIN_FAVORITES_CARDS) {
-                updatedFavs.add(PosterCard(isPlaceholder = true))
             }
-            val nextFavIdx = current.favoritesCenterIndex.coerceIn(0, updatedFavs.lastIndex)
+            val nextFavIdx = if (updatedFavs.isEmpty()) 0 else {
+                current.favoritesCenterIndex.coerceIn(0, updatedFavs.lastIndex)
+            }
 
             current.copy(
                 watching = updatedWatching,
@@ -204,7 +193,33 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 isFavoritesCenterFlipped = false
             )
         }
-        showToast(getString(R.string.toast_card_removed))
+        showToast(getLocalizedString(R.string.toast_card_removed, R.string.toast_card_removed_hi))
+        persistCurrentState()
+        pruneUnusedFiles()
+    }
+
+    /**
+     * Removes the current center card from Favorites.
+     */
+    fun removeCenterFavoriteCard() {
+        val state = _uiState.value
+        if (state.favorites.isEmpty()) return
+        val safeFavIndex = state.favoritesCenterIndex.coerceIn(0, state.favorites.lastIndex)
+
+        _uiState.update { current ->
+            val updatedFavs = current.favorites.toMutableList().apply {
+                if (safeFavIndex in indices) removeAt(safeFavIndex)
+            }
+            val nextFavIdx = if (updatedFavs.isEmpty()) 0 else {
+                safeFavIndex.coerceIn(0, updatedFavs.lastIndex)
+            }
+            current.copy(
+                favorites = updatedFavs,
+                favoritesCenterIndex = nextFavIdx,
+                isFavoritesCenterFlipped = false
+            )
+        }
+        showToast(getLocalizedString(R.string.toast_card_removed, R.string.toast_card_removed_hi))
         persistCurrentState()
         pruneUnusedFiles()
     }
@@ -238,7 +253,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                     state.copy(watching = updated)
                 }
             }
-            showToast(getString(R.string.toast_photo_updated))
+            showToast(getLocalizedString(R.string.toast_photo_updated, R.string.toast_photo_updated_hi))
             persistCurrentState()
             pruneUnusedFiles()
         }
@@ -250,6 +265,10 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
 
     fun closeSettings() {
         _uiState.update { it.copy(isSettingsOpen = false) }
+    }
+
+    fun setLanguage(language: AppLanguage) {
+        updateSettings { it.copy(language = language) }
     }
 
     fun setAutoRotate(enabled: Boolean) {
@@ -276,14 +295,14 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val path = repository.saveResizedImage(uri, "fav_bg") ?: return@launch
             updateSettings { it.copy(favoritesBgPath = path) }
-            showToast(getString(R.string.toast_bg_updated))
+            showToast(getLocalizedString(R.string.toast_bg_updated, R.string.toast_bg_updated_hi))
             pruneUnusedFiles()
         }
     }
 
     fun removeFavoritesBackground() {
         updateSettings { it.copy(favoritesBgPath = null) }
-        showToast(getString(R.string.toast_bg_removed))
+        showToast(getLocalizedString(R.string.toast_bg_removed, R.string.toast_bg_removed_hi))
         pruneUnusedFiles()
     }
 
@@ -291,14 +310,14 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val path = repository.saveResizedImage(uri, "watch_bg") ?: return@launch
             updateSettings { it.copy(watchingBgPath = path) }
-            showToast(getString(R.string.toast_bg_updated))
+            showToast(getLocalizedString(R.string.toast_bg_updated, R.string.toast_bg_updated_hi))
             pruneUnusedFiles()
         }
     }
 
     fun removeWatchingBackground() {
         updateSettings { it.copy(watchingBgPath = null) }
-        showToast(getString(R.string.toast_bg_removed))
+        showToast(getLocalizedString(R.string.toast_bg_removed, R.string.toast_bg_removed_hi))
         pruneUnusedFiles()
     }
 
@@ -337,5 +356,11 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun getString(resId: Int): String = getApplication<Application>().getString(resId)
+    private fun getLocalizedString(enResId: Int, hiResId: Int): String {
+        val resId = when (_uiState.value.settings.language) {
+            AppLanguage.ENGLISH -> enResId
+            AppLanguage.HINGLISH -> hiResId
+        }
+        return getApplication<Application>().getString(resId)
+    }
 }

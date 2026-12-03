@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.model.AppLanguage
 import com.example.model.PosterSettings
 import com.example.model.RotationSpeed
 import com.example.model.WatchingCardSize
@@ -71,6 +72,7 @@ fun SettingsSheet(
     isOpen: Boolean,
     settings: PosterSettings,
     onDismiss: () -> Unit,
+    onLanguageChange: (AppLanguage) -> Unit,
     onAutoRotateChange: (Boolean) -> Unit,
     onRotationSpeedChange: (RotationSpeed) -> Unit,
     onSideCardsBlurChange: (Boolean) -> Unit,
@@ -176,6 +178,38 @@ fun SettingsSheet(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
+                val isHinglish = settings.language == AppLanguage.HINGLISH
+                val uploadLabel = stringResource(
+                    if (isHinglish) R.string.action_upload_photo_hi else R.string.action_upload_photo
+                )
+                val removeLabel = stringResource(
+                    if (isHinglish) R.string.action_remove_bg_hi else R.string.action_remove_bg
+                )
+
+                // 0. Language (English / Hinglish)
+                Text(
+                    text = stringResource(
+                        if (isHinglish) R.string.settings_language_hi else R.string.settings_language
+                    ),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MutedGrey,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                SegmentedOptionRow(
+                    options = listOf(
+                        AppLanguage.ENGLISH to stringResource(R.string.language_english),
+                        AppLanguage.HINGLISH to stringResource(R.string.language_hinglish)
+                    ),
+                    selected = settings.language,
+                    testTagPrefix = "language",
+                    onSelect = onLanguageChange
+                )
+
+                HorizontalDivider(
+                    color = MutedGrey.copy(alpha = 0.2f),
+                    modifier = Modifier.padding(vertical = 14.dp)
+                )
+
                 // 1. Favorites auto-rotate
                 SettingsSwitchRow(
                     label = stringResource(R.string.settings_auto_rotate),
@@ -250,6 +284,8 @@ fun SettingsSheet(
                 BackgroundPickerRow(
                     title = stringResource(R.string.settings_favorites_bg),
                     imagePath = settings.favoritesBgPath,
+                    uploadLabel = uploadLabel,
+                    removeLabel = removeLabel,
                     uploadTag = "upload_favorites_bg",
                     removeTag = "remove_favorites_bg",
                     onPick = onPickFavoritesBg,
@@ -262,6 +298,8 @@ fun SettingsSheet(
                 BackgroundPickerRow(
                     title = stringResource(R.string.settings_watching_bg),
                     imagePath = settings.watchingBgPath,
+                    uploadLabel = uploadLabel,
+                    removeLabel = removeLabel,
                     uploadTag = "upload_watching_bg",
                     removeTag = "remove_watching_bg",
                     onPick = onPickWatchingBg,
@@ -351,6 +389,8 @@ private fun <T> SegmentedOptionRow(
 private fun BackgroundPickerRow(
     title: String,
     imagePath: String?,
+    uploadLabel: String,
+    removeLabel: String,
     uploadTag: String,
     removeTag: String,
     onPick: () -> Unit,
@@ -411,7 +451,7 @@ private fun BackgroundPickerRow(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = stringResource(R.string.action_upload_photo),
+                        text = uploadLabel,
                         style = MaterialTheme.typography.labelMedium,
                         color = ObsidianBackground
                     )
@@ -430,7 +470,7 @@ private fun BackgroundPickerRow(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = stringResource(R.string.action_remove_bg),
+                            text = removeLabel,
                             style = MaterialTheme.typography.labelMedium,
                             color = CrispText
                         )

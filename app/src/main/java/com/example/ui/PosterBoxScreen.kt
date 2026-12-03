@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +75,7 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
+import com.example.model.AppLanguage
 import com.example.ui.components.Carousel
 import com.example.ui.components.CarouselStyle
 import com.example.ui.components.SettingsSheet
@@ -101,6 +103,7 @@ fun PosterBoxScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val isHinglish = uiState.settings.language == AppLanguage.HINGLISH
 
     val reducedMotion = remember(context) {
         try {
@@ -159,16 +162,63 @@ fun PosterBoxScreen(
             Spacer(modifier = Modifier.height(6.dp))
 
             // 2. FAVORITES SECTION (slightly larger)
+            val centerFavorite = uiState.favorites.getOrNull(uiState.favoritesCenterIndex)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1.12f)
             ) {
-                Text(
-                    text = stringResource(R.string.section_favorites),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = CrispText
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.section_favorites),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = CrispText
+                    )
+
+                    if (centerFavorite != null && !centerFavorite.isPlaceholder) {
+                        val removeFavCd = stringResource(R.string.cd_remove_favorite)
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(CircleShape)
+                                .clickable { viewModel.removeCenterFavoriteCard() }
+                                .semantics { contentDescription = removeFavCd }
+                                .testTag("favorites_remove_button"),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .height(30.dp)
+                                    .clip(CircleShape)
+                                    .background(GlassPanel)
+                                    .border(1.dp, AccentGreen.copy(alpha = 0.35f), CircleShape)
+                                    .padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = AccentGreen,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = stringResource(
+                                        if (isHinglish) R.string.action_remove_bg_hi else R.string.action_remove_bg
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = CrispText
+                                )
+                            }
+                        }
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(4.dp))
 
@@ -179,48 +229,60 @@ fun PosterBoxScreen(
                         .clipToBounds(),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Soft green glow circle behind center card
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val glowRadius = size.minDimension * 0.56f
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    AccentGreen.copy(alpha = 0.24f),
-                                    DeepGreen.copy(alpha = 0.14f),
-                                    Color.Transparent
+                    if (uiState.favorites.isEmpty()) {
+                        FavoritesEmptyState(
+                            message = stringResource(
+                                if (isHinglish) R.string.empty_favorites_message_hi else R.string.empty_favorites_message
+                            )
+                        )
+                    } else {
+                        // Soft green glow circle behind center card
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val glowRadius = size.minDimension * 0.56f
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        AccentGreen.copy(alpha = 0.24f),
+                                        DeepGreen.copy(alpha = 0.14f),
+                                        Color.Transparent
+                                    ),
+                                    center = center,
+                                    radius = glowRadius
                                 ),
-                                center = center,
-                                radius = glowRadius
-                            ),
-                            radius = glowRadius,
-                            center = center
+                                radius = glowRadius,
+                                center = center
+                            )
+                        }
+
+                        Carousel(
+                            cards = uiState.favorites,
+                            centerIndex = uiState.favoritesCenterIndex,
+                            isCenterFlipped = uiState.isFavoritesCenterFlipped,
+                            style = CarouselStyle.FANNED,
+                            heightFraction = 0.88f,
+                            enableSideBlur = uiState.settings.sideCardsBlur,
+                            customBackgroundPath = uiState.settings.favoritesBgPath,
+                            reducedMotion = reducedMotion,
+                            testTagPrefix = "favorites",
+                            onSelectIndex = viewModel::selectFavoritesIndex,
+                            onFlipCenter = viewModel::toggleFavoritesCenterFlip,
+                            onInteractionChange = viewModel::setFavoritesUserTouching
                         )
                     }
-
-                    Carousel(
-                        cards = uiState.favorites,
-                        centerIndex = uiState.favoritesCenterIndex,
-                        isCenterFlipped = uiState.isFavoritesCenterFlipped,
-                        style = CarouselStyle.FANNED,
-                        heightFraction = 0.88f,
-                        enableSideBlur = uiState.settings.sideCardsBlur,
-                        customBackgroundPath = uiState.settings.favoritesBgPath,
-                        reducedMotion = reducedMotion,
-                        testTagPrefix = "favorites",
-                        onSelectIndex = viewModel::selectFavoritesIndex,
-                        onFlipCenter = viewModel::toggleFavoritesCenterFlip,
-                        onInteractionChange = viewModel::setFavoritesUserTouching
-                    )
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                FavoritesDotsIndicator(
-                    count = uiState.favorites.size,
-                    activeIndex = uiState.favoritesCenterIndex,
-                    reducedMotion = reducedMotion,
-                    onDotClick = viewModel::selectFavoritesIndex
-                )
+                if (uiState.favorites.isNotEmpty()) {
+                    FavoritesDotsIndicator(
+                        count = uiState.favorites.size,
+                        activeIndex = uiState.favoritesCenterIndex,
+                        reducedMotion = reducedMotion,
+                        onDotClick = viewModel::selectFavoritesIndex
+                    )
+                } else {
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -247,11 +309,22 @@ fun PosterBoxScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     if (uiState.watching.isEmpty()) {
-                        WatchingEmptyState()
+                        WatchingEmptyState(
+                            message = stringResource(
+                                if (isHinglish) R.string.empty_watching_message_hi else R.string.empty_watching_message
+                            )
+                        )
                     } else {
                         // Slowly rotating conic-gradient green glow faded at edges with radial overlay
                         WatchingConicGlow(
                             animateRotation = uiState.settings.glowRotation && !reducedMotion
+                        )
+
+                        val swipePromptText = stringResource(
+                            if (isHinglish) R.string.swipe_favorite_prompt_hi else R.string.swipe_favorite_prompt
+                        )
+                        val swipeDoneText = stringResource(
+                            if (isHinglish) R.string.swipe_favorite_done_hi else R.string.swipe_favorite_done
                         )
 
                         Carousel(
@@ -270,6 +343,8 @@ fun PosterBoxScreen(
                                 SwipeToFavorite(
                                     cardId = card.id,
                                     cardWidth = cardWidth,
+                                    promptText = swipePromptText,
+                                    doneText = swipeDoneText,
                                     reducedMotion = reducedMotion,
                                     onSwipedToFavorite = { viewModel.favoriteWatchingCard(card.id) },
                                     modifier = Modifier
@@ -307,6 +382,7 @@ fun PosterBoxScreen(
             isOpen = uiState.isSettingsOpen,
             settings = uiState.settings,
             onDismiss = viewModel::closeSettings,
+            onLanguageChange = viewModel::setLanguage,
             onAutoRotateChange = viewModel::setAutoRotate,
             onRotationSpeedChange = viewModel::setRotationSpeed,
             onSideCardsBlurChange = viewModel::setSideCardsBlur,
@@ -488,7 +564,35 @@ private fun WatchingConicGlow(
 }
 
 @Composable
-private fun WatchingEmptyState() {
+private fun FavoritesEmptyState(message: String) {
+    Column(
+        modifier = Modifier
+            .widthIn(max = 260.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(GlassPanel.copy(alpha = 0.8f))
+            .border(1.dp, AccentGreen.copy(alpha = 0.28f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 20.dp, vertical = 18.dp)
+            .testTag("favorites_empty_state"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Star,
+            contentDescription = null,
+            tint = AccentGreen,
+            modifier = Modifier.size(32.dp)
+        )
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = CrispText,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun WatchingEmptyState(message: String) {
     Column(
         modifier = Modifier
             .widthIn(max = 260.dp)
@@ -507,7 +611,7 @@ private fun WatchingEmptyState() {
             modifier = Modifier.size(32.dp)
         )
         Text(
-            text = stringResource(R.string.empty_watching_message),
+            text = message,
             style = MaterialTheme.typography.bodyMedium,
             color = CrispText,
             textAlign = TextAlign.Center

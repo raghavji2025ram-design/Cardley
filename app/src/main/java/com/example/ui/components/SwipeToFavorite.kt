@@ -66,6 +66,8 @@ import kotlinx.coroutines.launch
 fun SwipeToFavorite(
     cardId: String,
     cardWidth: Dp,
+    promptText: String,
+    doneText: String,
     reducedMotion: Boolean,
     onSwipedToFavorite: () -> Unit,
     modifier: Modifier = Modifier
@@ -221,13 +223,9 @@ fun SwipeToFavorite(
                 .border(width = 1.dp, color = borderColor, shape = CircleShape),
             contentAlignment = Alignment.CenterStart
         ) {
-            // Centered Hinglish label
+            // Centered label
             Text(
-                text = if (isCompleted) {
-                    stringResource(R.string.swipe_favorite_done)
-                } else {
-                    stringResource(R.string.swipe_favorite_prompt)
-                },
+                text = if (isCompleted) doneText else promptText,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = labelFontSize,
                     fontWeight = FontWeight.Bold

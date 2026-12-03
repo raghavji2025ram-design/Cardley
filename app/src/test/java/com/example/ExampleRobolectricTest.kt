@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
+import com.example.model.AppLanguage
 import com.example.model.RotationSpeed
 import com.example.model.WatchingCardSize
 import com.example.ui.PosterViewModel
@@ -64,26 +65,26 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `initial state has 5 favorite placeholders and 6 watching cards`() {
+    fun `initial state has 0 favorites and 6 watching cards`() {
         val viewModel = createViewModel()
         val state = viewModel.uiState.value
 
-        assertEquals(5, state.favorites.size)
+        assertEquals(0, state.favorites.size)
         assertEquals(0, state.realFavoritesCount)
         assertEquals(6, state.watching.size)
     }
 
     @Test
-    fun `swipe to favorite copies card replaces placeholder and removes from watching`() {
+    fun `swipe to favorite copies card into favorites and removes from watching`() {
         val viewModel = createViewModel()
         val targetCard = viewModel.uiState.value.watching.first()
 
         viewModel.favoriteWatchingCard(targetCard.id)
 
-        // Immediately copied into Favorites first placeholder slot and jumped to center
+        // Immediately copied into Favorites and jumped to center
         val afterCopy = viewModel.uiState.value
         assertEquals(1, afterCopy.realFavoritesCount)
-        assertEquals(5, afterCopy.favorites.size)
+        assertEquals(1, afterCopy.favorites.size)
         assertEquals(0, afterCopy.favoritesCenterIndex)
         assertFalse(afterCopy.favorites.first().isPlaceholder)
 
@@ -97,7 +98,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `remove watching card also removes linked favorite and refills placeholders`() {
+    fun `remove watching card also removes linked favorite`() {
         val viewModel = createViewModel()
         val card = viewModel.uiState.value.watching.first()
 
@@ -107,14 +108,14 @@ class ExampleRobolectricTest {
         val state = viewModel.uiState.value
         assertEquals(5, state.watching.size)
         assertEquals(0, state.realFavoritesCount)
-        assertEquals(5, state.favorites.size)
-        assertTrue(state.favorites.all { it.isPlaceholder })
-        assertEquals("Card hata diya", state.activeToast?.message)
+        assertTrue(state.favorites.isEmpty())
+        assertEquals("Card removed", state.activeToast?.message)
     }
 
     @Test
     fun `settings persist across viewmodel reloads`() {
         val vm1 = createViewModel()
+        vm1.setLanguage(AppLanguage.HINGLISH)
         vm1.setAutoRotate(false)
         vm1.setRotationSpeed(RotationSpeed.FAST)
         vm1.setWatchingCardSize(WatchingCardSize.LARGE)
@@ -125,10 +126,37 @@ class ExampleRobolectricTest {
         viewModelStore = ViewModelStore()
         val vm2 = createViewModel()
         val settings = vm2.uiState.value.settings
+        assertEquals(AppLanguage.HINGLISH, settings.language)
         assertFalse(settings.favoritesAutoRotate)
         assertEquals(RotationSpeed.FAST, settings.rotationSpeed)
         assertEquals(WatchingCardSize.LARGE, settings.watchingCardSize)
         assertFalse(settings.sideCardsBlur)
         assertFalse(settings.glowRotation)
+    }
+
+    @Test
+    fun `remove center favorite card deletes favorite and leaves list empty`() {
+        val viewModel = createViewModel()
+        val card = viewModel.uiState.value.watching.first()
+
+        viewModel.favoriteWatchingCard(card.id)
+        testDispatcher.scheduler.advanceTimeBy(650L)
+        testDispatcher.scheduler.runCurrent()
+        assertEquals(1, viewModel.uiState.value.realFavoritesCount)
+
+        viewModel.removeCenterFavoriteCard()
+        val state = viewModel.uiState.value
+        assertEquals(0, state.realFavoritesCount)
+        assertTrue(state.favorites.isEmpty())
+        assertEquals("Card removed", state.activeToast?.message)
+    }
+
+    @Test
+    fun `switching language to Hinglish updates toast copy`() {
+        val viewModel = createViewModel()
+        viewModel.setLanguage(AppLanguage.HINGLISH)
+        viewModel.removeCenterWatchingCard()
+
+        assertEquals("Card hata diya", viewModel.uiState.value.activeToast?.message)
     }
 }
