@@ -696,7 +696,7 @@ private fun BottomPillBar(
             )
         }
 
-        // Middle "+ Photo" button (solid AccentGreen with dark icon/text)
+        // Middle "Photo" button (solid AccentGreen with dark icon/text)
         Row(
             modifier = Modifier
                 .weight(1.15f)
@@ -710,7 +710,7 @@ private fun BottomPillBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_add_photo_alternate),
+                painter = painterResource(R.drawable.ic_photo),
                 contentDescription = null,
                 tint = ObsidianBackground,
                 modifier = Modifier.size(19.dp)

@@ -3,7 +3,7 @@
     <string name="section_favorites">Favorites</string>
     <string name="section_watching">Watching</string>
     <string name="action_remove">Remove</string>
-    <string name="action_add_photo">+ Photo</string>
+    <string name="action_add_photo">Photo</string>
     <string name="action_settings">Settings</string>
 
     <!-- English (Default) -->
@@ -11,7 +11,7 @@
     <string name="swipe_favorite_done">Added!</string>
     <string name="toast_card_removed">Card removed</string>
     <string name="toast_photo_updated">Photo updated</string>
-    <string name="empty_watching_message">No cards yet. Tap + Photo below to choose an image.</string>
+    <string name="empty_watching_message">No cards yet. Tap Photo below to choose an image.</string>
     <string name="empty_favorites_message">No favorites yet. Swipe \'Swipe to favorite\' on a Watching card.</string>
     <string name="action_remove_bg">Remove</string>
     <string name="settings_language">Language</string>
@@ -21,7 +21,7 @@
     <string name="swipe_favorite_done_hi">Add ho gaya</string>
     <string name="toast_card_removed_hi">Card hata diya</string>
     <string name="toast_photo_updated_hi">Photo lag gayi</string>
-    <string name="empty_watching_message_hi">Koi card nahi hai. Neeche + dabao aur photo chuno.</string>
+    <string name="empty_watching_message_hi">Koi card nahi hai. Neeche Photo dabao aur image chuno.</string>
     <string name="empty_favorites_message_hi">Abhi koi favorite nahi hai. Watching card par \'Favorite me jodo\' swipe karo.</string>
     <string name="action_remove_bg_hi">Hatao</string>
     <string name="settings_language_hi">Bhasha (Language)</string>
