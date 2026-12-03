@@ -321,6 +321,64 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         pruneUnusedFiles()
     }
 
+    fun exportCardsBackup(destinationUri: Uri) {
+        viewModelScope.launch {
+            val state = _uiState.value
+            val count = repository.exportBackup(
+                destinationUri = destinationUri,
+                favorites = state.favorites,
+                watching = state.watching,
+                settings = state.settings
+            )
+            if (count >= 0) {
+                showToast(
+                    getLocalizedFormattedString(
+                        R.string.toast_export_success,
+                        R.string.toast_export_success_hi,
+                        count
+                    )
+                )
+            } else {
+                showToast(getLocalizedString(R.string.toast_export_failed, R.string.toast_export_failed_hi))
+            }
+        }
+    }
+
+    fun importCardsBackup(sourceUri: Uri) {
+        viewModelScope.launch {
+            val imported = repository.importBackup(sourceUri)
+            if (imported == null) {
+                showToast(getLocalizedString(R.string.toast_import_failed, R.string.toast_import_failed_hi))
+                return@launch
+            }
+            _uiState.update { state ->
+                val updatedSettings = state.settings.copy(
+                    favoritesBgPath = imported.favoritesBgPath ?: state.settings.favoritesBgPath,
+                    watchingBgPath = imported.watchingBgPath ?: state.settings.watchingBgPath
+                )
+                state.copy(
+                    favorites = imported.favorites,
+                    watching = imported.watching,
+                    favoritesCenterIndex = 0,
+                    watchingCenterIndex = 0,
+                    isFavoritesCenterFlipped = false,
+                    isWatchingCenterFlipped = false,
+                    settings = updatedSettings
+                )
+            }
+            persistCurrentState()
+            pruneUnusedFiles()
+            val totalImported = imported.favorites.size + imported.watching.size
+            showToast(
+                getLocalizedFormattedString(
+                    R.string.toast_import_success,
+                    R.string.toast_import_success_hi,
+                    totalImported
+                )
+            )
+        }
+    }
+
     private fun updateSettings(transform: (PosterSettings) -> PosterSettings) {
         _uiState.update { it.copy(settings = transform(it.settings)) }
         persistCurrentState()
@@ -362,5 +420,13 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             AppLanguage.HINGLISH -> hiResId
         }
         return getApplication<Application>().getString(resId)
+    }
+
+    private fun getLocalizedFormattedString(enResId: Int, hiResId: Int, arg: Int): String {
+        val resId = when (_uiState.value.settings.language) {
+            AppLanguage.ENGLISH -> enResId
+            AppLanguage.HINGLISH -> hiResId
+        }
+        return getApplication<Application>().getString(resId, arg)
     }
 }

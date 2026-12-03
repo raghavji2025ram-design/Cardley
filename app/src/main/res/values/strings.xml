@@ -57,4 +57,21 @@
     <string name="cd_poster_back">Poster card back</string>
     <string name="cd_bg_preview">Background thumbnail preview</string>
     <string name="cd_remove_favorite">Remove favorite card</string>
+
+    <!-- Backup & Restore -->
+    <string name="settings_backup_title">Backup &amp; Restore</string>
+    <string name="settings_backup_subtitle">Export all cards &amp; photos into a portable file to restore on any app version.</string>
+    <string name="settings_backup_subtitle_hi">Saare cards aur photos ek file me export karo aur kisi bhi app version me wapas import karo.</string>
+    <string name="action_export_cards">Export Cards</string>
+    <string name="action_export_cards_hi">Export karo</string>
+    <string name="action_import_cards">Import Cards</string>
+    <string name="action_import_cards_hi">Import karo</string>
+    <string name="toast_export_success">Backup exported (%1$d cards)</string>
+    <string name="toast_export_success_hi">Backup export ho gaya (%1$d cards)</string>
+    <string name="toast_export_failed">Export failed</string>
+    <string name="toast_export_failed_hi">Export nahi ho paya</string>
+    <string name="toast_import_success">Cards imported (%1$d cards)</string>
+    <string name="toast_import_success_hi">Cards import ho gaye (%1$d cards)</string>
+    <string name="toast_import_failed">Invalid backup file</string>
+    <string name="toast_import_failed_hi">Galat ya kharab backup file hai</string>
 </resources>

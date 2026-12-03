@@ -29,7 +29,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -81,7 +83,9 @@ fun SettingsSheet(
     onPickFavoritesBg: () -> Unit,
     onRemoveFavoritesBg: () -> Unit,
     onPickWatchingBg: () -> Unit,
-    onRemoveWatchingBg: () -> Unit
+    onRemoveWatchingBg: () -> Unit,
+    onExportCards: () -> Unit,
+    onImportCards: () -> Unit
 ) {
     BackHandler(enabled = isOpen) {
         onDismiss()
@@ -306,6 +310,18 @@ fun SettingsSheet(
                     onRemove = onRemoveWatchingBg
                 )
 
+                HorizontalDivider(
+                    color = MutedGrey.copy(alpha = 0.2f),
+                    modifier = Modifier.padding(vertical = 14.dp)
+                )
+
+                // 8. Backup & Restore (Export / Import all cards)
+                BackupRestoreSection(
+                    isHinglish = isHinglish,
+                    onExportCards = onExportCards,
+                    onImportCards = onImportCards
+                )
+
                 Spacer(modifier = Modifier.height(8.dp))
             }
         }
@@ -476,6 +492,99 @@ private fun BackgroundPickerRow(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackupRestoreSection(
+    isHinglish: Boolean,
+    onExportCards: () -> Unit,
+    onImportCards: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(ObsidianBackground.copy(alpha = 0.7f))
+            .padding(14.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.settings_backup_title),
+            style = MaterialTheme.typography.bodyMedium,
+            color = CrispText
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = stringResource(
+                if (isHinglish) R.string.settings_backup_subtitle_hi else R.string.settings_backup_subtitle
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MutedGrey
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .clip(CircleShape)
+                    .background(AccentGreen)
+                    .clickable(onClick = onExportCards)
+                    .padding(horizontal = 12.dp)
+                    .testTag("export_cards_button"),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.UploadFile,
+                    contentDescription = null,
+                    tint = ObsidianBackground,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(
+                        if (isHinglish) R.string.action_export_cards_hi else R.string.action_export_cards
+                    ),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = ObsidianBackground,
+                    maxLines = 1
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .clip(CircleShape)
+                    .background(DeepGreen.copy(alpha = 0.4f))
+                    .border(1.dp, AccentGreen.copy(alpha = 0.5f), CircleShape)
+                    .clickable(onClick = onImportCards)
+                    .padding(horizontal = 12.dp)
+                    .testTag("import_cards_button"),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Download,
+                    contentDescription = null,
+                    tint = AccentGreen,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(
+                        if (isHinglish) R.string.action_import_cards_hi else R.string.action_import_cards
+                    ),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = CrispText,
+                    maxLines = 1
+                )
             }
         }
     }

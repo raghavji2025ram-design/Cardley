@@ -137,6 +137,22 @@ fun PosterBoxScreen(
         )
     }
 
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportCardsBackup(uri)
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importCardsBackup(uri)
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -391,7 +407,15 @@ fun PosterBoxScreen(
             onPickFavoritesBg = { launchPhotoPicker(PhotoPickTarget.FAVORITES_BG) },
             onRemoveFavoritesBg = viewModel::removeFavoritesBackground,
             onPickWatchingBg = { launchPhotoPicker(PhotoPickTarget.WATCHING_BG) },
-            onRemoveWatchingBg = viewModel::removeWatchingBackground
+            onRemoveWatchingBg = viewModel::removeWatchingBackground,
+            onExportCards = {
+                val timestamp = java.text.SimpleDateFormat("yyyyMMdd_HHmm", java.util.Locale.US)
+                    .format(java.util.Date())
+                exportBackupLauncher.launch("my_exp_backup_$timestamp.zip")
+            },
+            onImportCards = {
+                importBackupLauncher.launch(arrayOf("*/*"))
+            }
         )
     }
 }

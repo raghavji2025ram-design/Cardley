@@ -18,9 +18,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import kotlin.math.roundToInt
 
 /**
@@ -174,6 +181,182 @@ class PosterRepository(private val context: Context) {
         }
     }
 
+    /**
+     * Exports all cards (Favorites + Watching), their front/back image files, and custom
+     * section backgrounds into a portable, version-independent ZIP backup at [destinationUri].
+     * Returns the total number of exported cards, or -1 if export failed.
+     */
+    suspend fun exportBackup(
+        destinationUri: Uri,
+        favorites: List<PosterCard>,
+        watching: List<PosterCard>,
+        settings: PosterSettings
+    ): Int = withContext(Dispatchers.IO) {
+        try {
+            val imageMap = linkedMapOf<String, String>() // localPath -> archiveEntryName
+            fun registerImage(path: String?): String {
+                if (path.isNullOrBlank()) return ""
+                val file = File(path)
+                if (!file.exists() || !file.isFile) return ""
+                return imageMap.getOrPut(path) {
+                    "images/img_${imageMap.size + 1}_${file.name}"
+                }
+            }
+
+            fun serializeBackupCards(cards: List<PosterCard>): JSONArray {
+                val array = JSONArray()
+                cards.filterNot { it.isPlaceholder }.forEach { card ->
+                    val obj = JSONObject().apply {
+                        put("id", card.id)
+                        put("frontAsset", registerImage(card.frontPath))
+                        put("backAsset", registerImage(card.backPath))
+                        put("sourceWatchingId", card.sourceWatchingId ?: "")
+                    }
+                    array.put(obj)
+                }
+                return array
+            }
+
+            val manifest = JSONObject().apply {
+                put("format", BACKUP_FORMAT)
+                put("schemaVersion", BACKUP_SCHEMA_VERSION)
+                put("exportedAt", System.currentTimeMillis())
+                put("favorites", serializeBackupCards(favorites))
+                put("watching", serializeBackupCards(watching))
+                put("favoritesBgAsset", registerImage(settings.favoritesBgPath))
+                put("watchingBgAsset", registerImage(settings.watchingBgPath))
+            }
+
+            val outputStream = context.contentResolver.openOutputStream(destinationUri)
+                ?: return@withContext -1
+
+            ZipOutputStream(BufferedOutputStream(outputStream)).use { zip ->
+                zip.putNextEntry(ZipEntry(BACKUP_MANIFEST_NAME))
+                zip.write(manifest.toString(2).toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+
+                val buffer = ByteArray(8192)
+                imageMap.forEach { (localPath, entryName) ->
+                    val sourceFile = File(localPath)
+                    if (sourceFile.exists() && sourceFile.isFile) {
+                        zip.putNextEntry(ZipEntry(entryName))
+                        BufferedInputStream(FileInputStream(sourceFile)).use { input ->
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read <= 0) break
+                                zip.write(buffer, 0, read)
+                            }
+                        }
+                        zip.closeEntry()
+                    }
+                }
+                zip.finish()
+            }
+
+            favorites.count { !it.isPlaceholder } + watching.size
+        } catch (_: Exception) {
+            -1
+        }
+    }
+
+    data class ImportedBackup(
+        val favorites: List<PosterCard>,
+        val watching: List<PosterCard>,
+        val favoritesBgPath: String?,
+        val watchingBgPath: String?
+    )
+
+    /**
+     * Imports a portable ZIP backup created by any version of MY EXP / Poster Box.
+     * Extracts embedded images into internal storage and reconstructs all cards safely.
+     */
+    suspend fun importBackup(sourceUri: Uri): ImportedBackup? = withContext(Dispatchers.IO) {
+        val extractedImages = mutableMapOf<String, String>() // zipEntryName -> newLocalPath
+        var manifestJson: String? = null
+        try {
+            val inputStream = context.contentResolver.openInputStream(sourceUri)
+                ?: return@withContext null
+
+            ZipInputStream(BufferedInputStream(inputStream)).use { zip ->
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    val entryName = entry.name
+                    if (!entry.isDirectory) {
+                        if (entryName == BACKUP_MANIFEST_NAME) {
+                            val baos = ByteArrayOutputStream()
+                            while (true) {
+                                val read = zip.read(buffer)
+                                if (read <= 0) break
+                                baos.write(buffer, 0, read)
+                            }
+                            manifestJson = baos.toString(Charsets.UTF_8.name())
+                        } else if (entryName.startsWith("images/") && !entryName.contains("..")) {
+                            val safeBase = File(entryName).name.ifBlank { "img.jpg" }
+                            val outFile = File(postersDir, "imp_${UUID.randomUUID()}_$safeBase")
+                            BufferedOutputStream(FileOutputStream(outFile)).use { out ->
+                                while (true) {
+                                    val read = zip.read(buffer)
+                                    if (read <= 0) break
+                                    out.write(buffer, 0, read)
+                                }
+                            }
+                            extractedImages[entryName] = outFile.absolutePath
+                        }
+                    }
+                    zip.closeEntry()
+                }
+            }
+
+            val rawManifest = manifestJson ?: return@withContext null
+            val root = JSONObject(rawManifest)
+            if (root.optString("format") != BACKUP_FORMAT) {
+                extractedImages.values.forEach { File(it).delete() }
+                return@withContext null
+            }
+
+            fun resolveAssetPath(assetName: String): String? {
+                if (assetName.isBlank()) return null
+                return extractedImages[assetName]?.takeIf { File(it).exists() }
+            }
+
+            fun parseBackupCards(array: JSONArray?): List<PosterCard> {
+                if (array == null) return emptyList()
+                val result = ArrayList<PosterCard>(array.length())
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val frontAsset = obj.optString("frontAsset").ifBlank { obj.optString("frontPath") }
+                    val backAsset = obj.optString("backAsset").ifBlank { obj.optString("backPath") }
+                    result.add(
+                        PosterCard(
+                            id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
+                            frontPath = resolveAssetPath(frontAsset),
+                            backPath = resolveAssetPath(backAsset),
+                            isPlaceholder = false,
+                            sourceWatchingId = obj.optString("sourceWatchingId").takeIf { it.isNotBlank() }
+                        )
+                    )
+                }
+                return result
+            }
+
+            val importedFavorites = parseBackupCards(root.optJSONArray("favorites"))
+            val importedWatching = parseBackupCards(root.optJSONArray("watching"))
+            val favBg = resolveAssetPath(root.optString("favoritesBgAsset"))
+            val watchBg = resolveAssetPath(root.optString("watchingBgAsset"))
+
+            ImportedBackup(
+                favorites = importedFavorites,
+                watching = importedWatching,
+                favoritesBgPath = favBg,
+                watchingBgPath = watchBg
+            )
+        } catch (_: Exception) {
+            extractedImages.values.forEach { runCatching { File(it).delete() } }
+            null
+        }
+    }
+
     private fun decodeBitmapWithOrientation(uri: Uri): Bitmap? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val source = ImageDecoder.createSource(context.contentResolver, uri)
@@ -301,6 +484,9 @@ class PosterRepository(private val context: Context) {
         private const val KEY_STATE = "poster_box_state_v1"
         private const val MAX_IMAGE_HEIGHT = 600
         private const val JPEG_QUALITY = 82
+        private const val BACKUP_FORMAT = "my_exp_backup"
+        private const val BACKUP_SCHEMA_VERSION = 1
+        private const val BACKUP_MANIFEST_NAME = "manifest.json"
         const val INITIAL_WATCHING_CARDS = 6
     }
 }

@@ -159,4 +159,47 @@ class ExampleRobolectricTest {
 
         assertEquals("Card hata diya", viewModel.uiState.value.activeToast?.message)
     }
+
+    @Test
+    fun `export and import backup restores all favorites and watching cards with images`() = kotlinx.coroutines.test.runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = com.example.data.PosterRepository(context)
+
+        val imgDir = java.io.File(context.filesDir, "posters").apply { mkdirs() }
+        val frontFile = java.io.File(imgDir, "test_front.jpg").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
+        val backFile = java.io.File(imgDir, "test_back.jpg").apply { writeBytes(byteArrayOf(5, 6, 7, 8)) }
+
+        val favCard = com.example.model.PosterCard(
+            id = "fav1",
+            frontPath = frontFile.absolutePath,
+            backPath = backFile.absolutePath
+        )
+        val watchCard = com.example.model.PosterCard(
+            id = "watch1",
+            frontPath = frontFile.absolutePath
+        )
+
+        val backupFile = java.io.File(context.cacheDir, "test_backup.zip")
+        val uri = android.net.Uri.fromFile(backupFile)
+        val exportedCount = repo.exportBackup(
+            destinationUri = uri,
+            favorites = listOf(favCard),
+            watching = listOf(watchCard),
+            settings = com.example.model.PosterSettings()
+        )
+        assertEquals(2, exportedCount)
+        assertTrue(backupFile.exists() && backupFile.length() > 0)
+
+        // Simulate app reinstall (delete original files)
+        frontFile.delete()
+        backFile.delete()
+
+        val imported = repo.importBackup(uri)
+        assertTrue(imported != null)
+        assertEquals(1, imported!!.favorites.size)
+        assertEquals(1, imported.watching.size)
+        assertTrue(java.io.File(imported.favorites.first().frontPath!!).exists())
+        assertTrue(java.io.File(imported.favorites.first().backPath!!).exists())
+        assertTrue(java.io.File(imported.watching.first().frontPath!!).exists())
+    }
 }
