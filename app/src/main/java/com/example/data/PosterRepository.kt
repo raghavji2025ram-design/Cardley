@@ -168,8 +168,6 @@ class PosterRepository(private val context: Context) {
                     card.frontPath?.let(::add)
                     card.backPath?.let(::add)
                 }
-                settings.favoritesBgPath?.let(::add)
-                settings.watchingBgPath?.let(::add)
             }
             postersDir.listFiles()?.forEach { file ->
                 if (file.isFile && file.absolutePath !in activePaths) {
@@ -223,8 +221,6 @@ class PosterRepository(private val context: Context) {
                 put("exportedAt", System.currentTimeMillis())
                 put("favorites", serializeBackupCards(favorites))
                 put("watching", serializeBackupCards(watching))
-                put("favoritesBgAsset", registerImage(settings.favoritesBgPath))
-                put("watchingBgAsset", registerImage(settings.watchingBgPath))
             }
 
             val outputStream = context.contentResolver.openOutputStream(destinationUri)
@@ -232,15 +228,15 @@ class PosterRepository(private val context: Context) {
 
             ZipOutputStream(BufferedOutputStream(outputStream)).use { zip ->
                 zip.putNextEntry(ZipEntry(BACKUP_MANIFEST_NAME))
-                zip.write(manifest.toString(2).toByteArray(Charsets.UTF_8))
+                zip.write(manifest.toString().toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
 
-                val buffer = ByteArray(8192)
+                val buffer = ByteArray(16384)
                 imageMap.forEach { (localPath, entryName) ->
                     val sourceFile = File(localPath)
                     if (sourceFile.exists() && sourceFile.isFile) {
                         zip.putNextEntry(ZipEntry(entryName))
-                        BufferedInputStream(FileInputStream(sourceFile)).use { input ->
+                        BufferedInputStream(FileInputStream(sourceFile), buffer.size).use { input ->
                             while (true) {
                                 val read = input.read(buffer)
                                 if (read <= 0) break
@@ -261,9 +257,7 @@ class PosterRepository(private val context: Context) {
 
     data class ImportedBackup(
         val favorites: List<PosterCard>,
-        val watching: List<PosterCard>,
-        val favoritesBgPath: String?,
-        val watchingBgPath: String?
+        val watching: List<PosterCard>
     )
 
     /**
@@ -278,7 +272,7 @@ class PosterRepository(private val context: Context) {
                 ?: return@withContext null
 
             ZipInputStream(BufferedInputStream(inputStream)).use { zip ->
-                val buffer = ByteArray(8192)
+                val buffer = ByteArray(16384)
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     val entryName = entry.name
@@ -342,14 +336,10 @@ class PosterRepository(private val context: Context) {
 
             val importedFavorites = parseBackupCards(root.optJSONArray("favorites"))
             val importedWatching = parseBackupCards(root.optJSONArray("watching"))
-            val favBg = resolveAssetPath(root.optString("favoritesBgAsset"))
-            val watchBg = resolveAssetPath(root.optString("watchingBgAsset"))
 
             ImportedBackup(
                 favorites = importedFavorites,
-                watching = importedWatching,
-                favoritesBgPath = favBg,
-                watchingBgPath = watchBg
+                watching = importedWatching
             )
         } catch (_: Exception) {
             extractedImages.values.forEach { runCatching { File(it).delete() } }
@@ -452,17 +442,13 @@ class PosterRepository(private val context: Context) {
         val size = runCatching {
             WatchingCardSize.valueOf(obj.optString("watchingCardSize", WatchingCardSize.MEDIUM.name))
         }.getOrDefault(WatchingCardSize.MEDIUM)
-        val favBg = obj.optString("favoritesBgPath").takeIf { it.isNotBlank() && File(it).exists() }
-        val watchBg = obj.optString("watchingBgPath").takeIf { it.isNotBlank() && File(it).exists() }
         return PosterSettings(
             language = language,
             favoritesAutoRotate = obj.optBoolean("favoritesAutoRotate", true),
             rotationSpeed = speed,
             sideCardsBlur = obj.optBoolean("sideCardsBlur", true),
             glowRotation = obj.optBoolean("glowRotation", true),
-            watchingCardSize = size,
-            favoritesBgPath = favBg,
-            watchingBgPath = watchBg
+            watchingCardSize = size
         )
     }
 
@@ -474,8 +460,6 @@ class PosterRepository(private val context: Context) {
             put("sideCardsBlur", settings.sideCardsBlur)
             put("glowRotation", settings.glowRotation)
             put("watchingCardSize", settings.watchingCardSize.name)
-            put("favoritesBgPath", settings.favoritesBgPath ?: "")
-            put("watchingBgPath", settings.watchingBgPath ?: "")
         }
     }
 

@@ -18,7 +18,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,10 +38,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddPhotoAlternate
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.LocalMovies
-import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
@@ -51,19 +46,21 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -86,15 +83,14 @@ import com.example.ui.theme.DeepGreen
 import com.example.ui.theme.GlassPanel
 import com.example.ui.theme.MutedGrey
 import com.example.ui.theme.ObsidianBackground
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-private enum class PhotoPickTarget {
-    WATCHING_CARD,
-    FAVORITES_BG,
-    WATCHING_BG
-}
+private val EmptyStateShape = RoundedCornerShape(20.dp)
 
 /**
- * Single-screen mobile-first viewport for Poster Box.
+ * Single-screen mobile-first viewport for MY EXP.
  * Fits edge-to-edge within the device viewport (max-width 440.dp centered) with zero page scroll.
  */
 @Composable
@@ -117,24 +113,12 @@ fun PosterBoxScreen(
         }
     }
 
-    var pickTarget by remember { mutableStateOf(PhotoPickTarget.WATCHING_CARD) }
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            when (pickTarget) {
-                PhotoPickTarget.WATCHING_CARD -> viewModel.addPhotoToCurrentWatching(uri)
-                PhotoPickTarget.FAVORITES_BG -> viewModel.setFavoritesBackground(uri)
-                PhotoPickTarget.WATCHING_BG -> viewModel.setWatchingBackground(uri)
-            }
+            viewModel.addPhotoToCurrentWatching(uri)
         }
-    }
-
-    fun launchPhotoPicker(target: PhotoPickTarget) {
-        pickTarget = target
-        photoPickerLauncher.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-        )
     }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
@@ -203,7 +187,7 @@ fun PosterBoxScreen(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .clip(CircleShape)
-                                .clickable { viewModel.removeCenterFavoriteCard() }
+                                .clickable(onClick = viewModel::removeCenterFavoriteCard)
                                 .semantics { contentDescription = removeFavCd }
                                 .testTag("favorites_remove_button"),
                             contentAlignment = Alignment.CenterEnd
@@ -219,7 +203,7 @@ fun PosterBoxScreen(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    painter = painterResource(R.drawable.ic_delete_outline),
                                     contentDescription = null,
                                     tint = AccentGreen,
                                     modifier = Modifier.size(14.dp)
@@ -252,23 +236,31 @@ fun PosterBoxScreen(
                             )
                         )
                     } else {
-                        // Soft green glow circle behind center card
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val glowRadius = size.minDimension * 0.56f
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        AccentGreen.copy(alpha = 0.24f),
-                                        DeepGreen.copy(alpha = 0.14f),
-                                        Color.Transparent
-                                    ),
-                                    center = center,
-                                    radius = glowRadius
-                                ),
-                                radius = glowRadius,
-                                center = center
-                            )
-                        }
+                        // Cached soft green glow circle behind center card
+                        Spacer(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .drawWithCache {
+                                    val centerOffset = Offset(size.width * 0.5f, size.height * 0.5f)
+                                    val glowRadius = size.minDimension * 0.56f
+                                    val glowBrush = Brush.radialGradient(
+                                        colors = listOf(
+                                            AccentGreen.copy(alpha = 0.24f),
+                                            DeepGreen.copy(alpha = 0.14f),
+                                            Color.Transparent
+                                        ),
+                                        center = centerOffset,
+                                        radius = glowRadius
+                                    )
+                                    onDrawBehind {
+                                        drawCircle(
+                                            brush = glowBrush,
+                                            radius = glowRadius,
+                                            center = centerOffset
+                                        )
+                                    }
+                                }
+                        )
 
                         Carousel(
                             cards = uiState.favorites,
@@ -277,7 +269,7 @@ fun PosterBoxScreen(
                             style = CarouselStyle.FANNED,
                             heightFraction = 0.88f,
                             enableSideBlur = uiState.settings.sideCardsBlur,
-                            customBackgroundPath = uiState.settings.favoritesBgPath,
+                            defaultBackgroundResId = R.drawable.favorite_card_default_bg,
                             reducedMotion = reducedMotion,
                             testTagPrefix = "favorites",
                             onSelectIndex = viewModel::selectFavoritesIndex,
@@ -331,7 +323,7 @@ fun PosterBoxScreen(
                             )
                         )
                     } else {
-                        // Slowly rotating conic-gradient green glow faded at edges with radial overlay
+                        // GPU-rotated conic-gradient green glow with cached Brushes (zero per-frame redraws)
                         WatchingConicGlow(
                             animateRotation = uiState.settings.glowRotation && !reducedMotion
                         )
@@ -350,7 +342,7 @@ fun PosterBoxScreen(
                             style = CarouselStyle.STANDARD,
                             heightFraction = uiState.settings.watchingCardSize.heightFraction,
                             enableSideBlur = uiState.settings.sideCardsBlur,
-                            customBackgroundPath = uiState.settings.watchingBgPath,
+                            defaultBackgroundResId = R.drawable.watching_card_default_bg,
                             reducedMotion = reducedMotion,
                             testTagPrefix = "watching",
                             onSelectIndex = viewModel::selectWatchingIndex,
@@ -378,7 +370,11 @@ fun PosterBoxScreen(
             // 4. BOTTOM PILL BAR (always visible)
             BottomPillBar(
                 onRemoveClick = viewModel::removeCenterWatchingCard,
-                onAddPhotoClick = { launchPhotoPicker(PhotoPickTarget.WATCHING_CARD) },
+                onAddPhotoClick = {
+                    photoPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
                 onSettingsClick = viewModel::openSettings
             )
         }
@@ -404,13 +400,8 @@ fun PosterBoxScreen(
             onSideCardsBlurChange = viewModel::setSideCardsBlur,
             onGlowRotationChange = viewModel::setGlowRotation,
             onWatchingCardSizeChange = viewModel::setWatchingCardSize,
-            onPickFavoritesBg = { launchPhotoPicker(PhotoPickTarget.FAVORITES_BG) },
-            onRemoveFavoritesBg = viewModel::removeFavoritesBackground,
-            onPickWatchingBg = { launchPhotoPicker(PhotoPickTarget.WATCHING_BG) },
-            onRemoveWatchingBg = viewModel::removeWatchingBackground,
             onExportCards = {
-                val timestamp = java.text.SimpleDateFormat("yyyyMMdd_HHmm", java.util.Locale.US)
-                    .format(java.util.Date())
+                val timestamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
                 exportBackupLauncher.launch("my_exp_backup_$timestamp.zip")
             },
             onImportCards = {
@@ -452,7 +443,7 @@ private fun PosterBoxHeader(
                 testTag = "favorites_counter_chip"
             )
             HeaderCounterChip(
-                icon = Icons.Rounded.Movie,
+                painter = painterResource(R.drawable.ic_movie),
                 count = watchingCount,
                 description = watchCd,
                 testTag = "watching_counter_chip"
@@ -463,10 +454,11 @@ private fun PosterBoxHeader(
 
 @Composable
 private fun HeaderCounterChip(
-    icon: ImageVector,
     count: Int,
     description: String,
-    testTag: String
+    testTag: String,
+    icon: ImageVector? = null,
+    painter: Painter? = null
 ) {
     Row(
         modifier = Modifier
@@ -479,12 +471,21 @@ private fun HeaderCounterChip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = AccentGreen,
-            modifier = Modifier.size(15.dp)
-        )
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = AccentGreen,
+                modifier = Modifier.size(15.dp)
+            )
+        } else if (painter != null) {
+            Icon(
+                painter = painter,
+                contentDescription = null,
+                tint = AccentGreen,
+                modifier = Modifier.size(15.dp)
+            )
+        }
         Text(
             text = count.toString(),
             style = MaterialTheme.typography.labelLarge,
@@ -535,9 +536,9 @@ private fun FavoritesDotsIndicator(
 private fun WatchingConicGlow(
     animateRotation: Boolean
 ) {
-    val angle = if (animateRotation) {
+    val angleState = if (animateRotation) {
         val transition = rememberInfiniteTransition(label = "conic_glow")
-        val animatedAngle by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
@@ -546,16 +547,20 @@ private fun WatchingConicGlow(
             ),
             label = "conic_angle"
         )
-        animatedAngle
     } else {
-        0f
+        null
     }
 
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val glowRadius = size.minDimension * 0.54f
-        rotate(degrees = angle, pivot = center) {
-            drawCircle(
-                brush = Brush.sweepGradient(
+    Spacer(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                rotationZ = angleState?.value ?: 0f
+            }
+            .drawWithCache {
+                val centerOffset = Offset(size.width * 0.5f, size.height * 0.5f)
+                val glowRadius = size.minDimension * 0.54f
+                val sweepBrush = Brush.sweepGradient(
                     colors = listOf(
                         AccentGreen.copy(alpha = 0.28f),
                         DeepGreen.copy(alpha = 0.12f),
@@ -564,27 +569,31 @@ private fun WatchingConicGlow(
                         DeepGreen.copy(alpha = 0.16f),
                         AccentGreen.copy(alpha = 0.28f)
                     ),
-                    center = center
-                ),
-                radius = glowRadius,
-                center = center
-            )
-        }
-        // Radial overlay fades the conic edges smoothly into #0F0F0F without mask-image or blur
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    Color.Transparent,
-                    ObsidianBackground.copy(alpha = 0.65f),
-                    ObsidianBackground
-                ),
-                center = center,
-                radius = glowRadius
-            ),
-            radius = glowRadius,
-            center = center
-        )
-    }
+                    center = centerOffset
+                )
+                val radialFadeBrush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        ObsidianBackground.copy(alpha = 0.65f),
+                        ObsidianBackground
+                    ),
+                    center = centerOffset,
+                    radius = glowRadius
+                )
+                onDrawBehind {
+                    drawCircle(
+                        brush = sweepBrush,
+                        radius = glowRadius,
+                        center = centerOffset
+                    )
+                    drawCircle(
+                        brush = radialFadeBrush,
+                        radius = glowRadius,
+                        center = centerOffset
+                    )
+                }
+            }
+    )
 }
 
 @Composable
@@ -592,9 +601,9 @@ private fun FavoritesEmptyState(message: String) {
     Column(
         modifier = Modifier
             .widthIn(max = 260.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(EmptyStateShape)
             .background(GlassPanel.copy(alpha = 0.8f))
-            .border(1.dp, AccentGreen.copy(alpha = 0.28f), RoundedCornerShape(20.dp))
+            .border(1.dp, AccentGreen.copy(alpha = 0.28f), EmptyStateShape)
             .padding(horizontal = 20.dp, vertical = 18.dp)
             .testTag("favorites_empty_state"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -620,16 +629,16 @@ private fun WatchingEmptyState(message: String) {
     Column(
         modifier = Modifier
             .widthIn(max = 260.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(EmptyStateShape)
             .background(GlassPanel.copy(alpha = 0.8f))
-            .border(1.dp, AccentGreen.copy(alpha = 0.28f), RoundedCornerShape(20.dp))
+            .border(1.dp, AccentGreen.copy(alpha = 0.28f), EmptyStateShape)
             .padding(horizontal = 20.dp, vertical = 18.dp)
             .testTag("watching_empty_state"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Icon(
-            imageVector = Icons.Rounded.LocalMovies,
+            painter = painterResource(R.drawable.ic_local_movies),
             contentDescription = null,
             tint = AccentGreen,
             modifier = Modifier.size(32.dp)
@@ -672,7 +681,7 @@ private fun BottomPillBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = Icons.Rounded.DeleteOutline,
+                painter = painterResource(R.drawable.ic_delete_outline),
                 contentDescription = null,
                 tint = CrispText,
                 modifier = Modifier.size(18.dp)
@@ -701,7 +710,7 @@ private fun BottomPillBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = Icons.Rounded.AddPhotoAlternate,
+                painter = painterResource(R.drawable.ic_add_photo_alternate),
                 contentDescription = null,
                 tint = ObsidianBackground,
                 modifier = Modifier.size(19.dp)

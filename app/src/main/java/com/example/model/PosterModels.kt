@@ -42,9 +42,7 @@ data class PosterSettings(
     val rotationSpeed: RotationSpeed = RotationSpeed.NORMAL,
     val sideCardsBlur: Boolean = true,
     val glowRotation: Boolean = true,
-    val watchingCardSize: WatchingCardSize = WatchingCardSize.MEDIUM,
-    val favoritesBgPath: String? = null,
-    val watchingBgPath: String? = null
+    val watchingCardSize: WatchingCardSize = WatchingCardSize.MEDIUM
 )
 
 data class ToastData(

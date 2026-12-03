@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,21 +16,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
 import com.example.model.PosterCard
 import com.example.ui.theme.AccentGreen
@@ -40,11 +45,12 @@ import com.example.ui.theme.ObsidianBackground
 import java.io.File
 
 private val FlipEasing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1.0f)
+private val CardShape = RoundedCornerShape(18.dp)
 
 /**
  * 2:3 flippable 3D poster card with distinct Front and Back faces.
  * - Shows uploaded face photo (object-fit cover) if present.
- * - Falls back to section custom background image if configured.
+ * - Falls back to [defaultBackgroundResId] if provided.
  * - Otherwise renders the dark glass card with top-edge radial green & soft white light-leak.
  */
 @Composable
@@ -54,16 +60,15 @@ fun FlipCard(
     isCenter: Boolean,
     cardWidth: Dp,
     cardHeight: Dp,
-    customBackgroundPath: String?,
+    defaultBackgroundResId: Int? = null,
     reducedMotion: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     frontOverlay: @Composable BoxScope.() -> Unit = {}
 ) {
     val density = LocalDensity.current.density
-    val shape = remember { RoundedCornerShape(18.dp) }
 
-    val rotationY by animateFloatAsState(
+    val rotationYState = animateFloatAsState(
         targetValue = if (isFlipped) 180f else 0f,
         animationSpec = if (reducedMotion) {
             snap()
@@ -73,40 +78,45 @@ fun FlipCard(
         label = "flip_rotation_y"
     )
 
-    val showingBack = rotationY > 90f
+    val showingBack by remember { derivedStateOf { rotationYState.value > 90f } }
     val borderAlpha = if (isCenter) 0.82f else 0.42f
 
     Box(
         modifier = modifier
             .size(width = cardWidth, height = cardHeight)
-            // Soft outer green aura drawn cheaply without heavy blur shadows
-            .drawBehind {
-                if (isCenter) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                AccentGreen.copy(alpha = 0.22f),
-                                DeepGreen.copy(alpha = 0.08f),
-                                Color.Transparent
-                            ),
-                            center = center,
-                            radius = size.maxDimension * 0.72f
-                        ),
-                        radius = size.maxDimension * 0.72f,
-                        center = center
-                    )
+            // Soft outer green aura cached across frames without heavy blur shadows
+            .drawWithCache {
+                val centerOffset = Offset(size.width * 0.5f, size.height * 0.5f)
+                val auraRadius = size.maxDimension * 0.72f
+                val auraBrush = Brush.radialGradient(
+                    colors = listOf(
+                        AccentGreen.copy(alpha = 0.22f),
+                        DeepGreen.copy(alpha = 0.08f),
+                        Color.Transparent
+                    ),
+                    center = centerOffset,
+                    radius = auraRadius
+                )
+                onDrawBehind {
+                    if (isCenter) {
+                        drawCircle(
+                            brush = auraBrush,
+                            radius = auraRadius,
+                            center = centerOffset
+                        )
+                    }
                 }
             }
             .graphicsLayer {
-                this.rotationY = rotationY
+                rotationY = rotationYState.value
                 cameraDistance = 12f * density
             }
-            .clip(shape)
+            .clip(CardShape)
             .background(ObsidianBackground)
             .border(
                 width = if (isCenter) 1.4.dp else 1.dp,
                 color = AccentGreen.copy(alpha = borderAlpha),
-                shape = shape
+                shape = CardShape
             )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -119,7 +129,7 @@ fun FlipCard(
             Box(modifier = Modifier.fillMaxSize()) {
                 PosterCardFace(
                     faceImagePath = card.frontPath,
-                    customBackgroundPath = customBackgroundPath,
+                    defaultBackgroundResId = defaultBackgroundResId,
                     contentDescription = stringResource(R.string.cd_poster_front)
                 )
                 frontOverlay()
@@ -129,11 +139,11 @@ fun FlipCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { this.rotationY = 180f }
+                    .graphicsLayer { rotationY = 180f }
             ) {
                 PosterCardFace(
                     faceImagePath = card.backPath,
-                    customBackgroundPath = customBackgroundPath,
+                    defaultBackgroundResId = defaultBackgroundResId,
                     contentDescription = stringResource(R.string.cd_poster_back)
                 )
             }
@@ -144,20 +154,32 @@ fun FlipCard(
 @Composable
 private fun PosterCardFace(
     faceImagePath: String?,
-    customBackgroundPath: String?,
+    defaultBackgroundResId: Int?,
     contentDescription: String
 ) {
-    val resolvedPath = faceImagePath ?: customBackgroundPath
-
-    if (resolvedPath != null) {
+    if (faceImagePath != null) {
+        val context = LocalContext.current
+        val request = remember(faceImagePath, context) {
+            ImageRequest.Builder(context)
+                .data(File(faceImagePath))
+                .crossfade(false)
+                .build()
+        }
         AsyncImage(
-            model = File(resolvedPath),
+            model = request,
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+    } else if (defaultBackgroundResId != null) {
+        Image(
+            painter = painterResource(id = defaultBackgroundResId),
             contentDescription = contentDescription,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )
     } else {
-        // Empty default face: dark glass card with top-edge light leak (no text, no logo)
+        // Fallback glass card with top-edge light leak
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawRect(
                 brush = Brush.verticalGradient(
@@ -167,7 +189,6 @@ private fun PosterCardFace(
                     )
                 )
             )
-            // Radial green light leak from top center edge
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
@@ -181,7 +202,6 @@ private fun PosterCardFace(
                 radius = size.width * 0.95f,
                 center = Offset(size.width * 0.5f, size.height * 0.02f)
             )
-            // Soft white light blob at the top edge
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(

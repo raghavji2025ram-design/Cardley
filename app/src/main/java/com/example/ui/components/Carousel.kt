@@ -3,7 +3,6 @@ package com.example.ui.components
 import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -13,7 +12,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,13 +38,14 @@ enum class CarouselStyle {
 }
 
 private val CarouselEasing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1.0f)
+private val SideCardDimColor = ObsidianBackground.copy(alpha = 0.28f)
 
 /**
  * High-performance 3-visible-card Carousel supporting:
  * - FANNED mode (Favorites): center card straight & large, side cards ~22deg outward, pushed down, dimmed/blurred.
  * - STANDARD mode (Watching): center card straight & large, one smaller blurred card on each side.
  * - Computes exact 2:3 card dimensions from container height so it fits any phone without scrolling.
- * - Hidden cards beyond the 3 visible slots fade out and skip drawing.
+ * - Reads animated offsets exclusively in the graphicsLayer draw phase so slides cause zero recompositions.
  */
 @Composable
 fun Carousel(
@@ -53,7 +55,7 @@ fun Carousel(
     style: CarouselStyle,
     heightFraction: Float,
     enableSideBlur: Boolean,
-    customBackgroundPath: String?,
+    defaultBackgroundResId: Int? = null,
     reducedMotion: Boolean,
     testTagPrefix: String,
     onSelectIndex: (Int) -> Unit,
@@ -115,117 +117,103 @@ fun Carousel(
         val cardWidthPx = with(density) { cardWidth.toPx() }
         val cardHeightPx = with(density) { cardHeight.toPx() }
 
-        // Render cards ordered so side cards sit behind the center card
         cards.forEachIndexed { index, card ->
-            val targetOffset = computeCircularOffset(
-                index = index,
-                centerIndex = safeCenterIndex,
-                count = cards.size
-            )
-
-            // Only keep cards in or transitioning through the 3-card + fade window
-            val animatedOffset = remember(card.id) { Animatable(targetOffset.toFloat()) }
-
-            LaunchedEffect(targetOffset, cards.size) {
-                val diff = abs(targetOffset.toFloat() - animatedOffset.value)
-                if (reducedMotion || (diff > 2.2f && abs(animatedOffset.value) > 1.5f)) {
-                    // Snap ring wrap-around transitions while invisible offscreen
-                    animatedOffset.snapTo(targetOffset.toFloat())
-                } else {
-                    animatedOffset.animateTo(
-                        targetValue = targetOffset.toFloat(),
-                        animationSpec = tween(durationMillis = 500, easing = CarouselEasing)
-                    )
-                }
-            }
-
-            val currentOffset = animatedOffset.value
-            val absOffset = abs(currentOffset)
-
-            // Hide cards after their fade out beyond the 3 visible slots
-            if (absOffset > 1.85f && abs(targetOffset) > 1) {
-                return@forEachIndexed
-            }
-
-            val isCenter = targetOffset == 0
-            val isSideCard = abs(targetOffset) == 1
-
-            val scale = (1f - (absOffset.coerceAtMost(1f) * 0.22f))
-            val alpha = when {
-                absOffset <= 1f -> 1f - (absOffset * (if (style == CarouselStyle.FANNED) 0.36f else 0.42f))
-                else -> (1f - ((absOffset - 1f) / 0.85f)).coerceIn(0f, 1f) * 0.58f
-            }
-
-            val rotationZ = if (style == CarouselStyle.FANNED) {
-                currentOffset.coerceIn(-1.4f, 1.4f) * 22f
-            } else {
-                0f
-            }
-
-            val translationX = if (style == CarouselStyle.FANNED) {
-                currentOffset * (containerWidthPx * 0.40f)
-            } else {
-                currentOffset * (cardWidthPx * 0.94f)
-            }
-
-            val translationY = if (style == CarouselStyle.FANNED) {
-                absOffset.coerceAtMost(1.2f) * (cardHeightPx * 0.14f)
-            } else {
-                0f
-            }
-
-            // Center card shows FRONT unless tapped to flip; all non-center cards flip to BACK
-            val cardFlipped = if (isCenter) isCenterFlipped else true
-
-            val blurModifier = if (enableSideBlur && isSideCard && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Modifier.blur(3.dp)
-            } else {
-                Modifier
-            }
-
-            Box(
-                modifier = Modifier
-                    .zIndex(if (isCenter) 3f else if (isSideCard) 2f else 1f)
-                    .graphicsLayer {
-                        this.translationX = translationX
-                        this.translationY = translationY
-                        this.scaleX = scale
-                        this.scaleY = scale
-                        this.rotationZ = rotationZ
-                        this.alpha = alpha
-                    }
-                    .then(blurModifier)
-                    .testTag("${testTagPrefix}_card_$index")
-            ) {
-                FlipCard(
-                    card = card,
-                    isFlipped = cardFlipped,
-                    isCenter = isCenter,
-                    cardWidth = cardWidth,
-                    cardHeight = cardHeight,
-                    customBackgroundPath = customBackgroundPath,
-                    reducedMotion = reducedMotion,
-                    onClick = {
-                        if (isCenter) {
-                            onFlipCenter()
-                        } else {
-                            onSelectIndex(index)
-                        }
-                    },
-                    frontOverlay = {
-                        if (isCenter) {
-                            centerFrontOverlay(card, cardWidth)
-                        }
-                    }
+            key(card.id) {
+                val targetOffset = computeCircularOffset(
+                    index = index,
+                    centerIndex = safeCenterIndex,
+                    count = cards.size
                 )
 
-                // Subtle brightness dim overlay on non-center cards across all API levels
-                if (!isCenter) {
+                val animatedOffset = remember { Animatable(targetOffset.toFloat()) }
+
+                LaunchedEffect(targetOffset, cards.size) {
+                    val diff = abs(targetOffset.toFloat() - animatedOffset.value)
+                    if (reducedMotion || (diff > 2.2f && abs(animatedOffset.value) > 1.5f)) {
+                        // Snap ring wrap-around transitions while invisible offscreen
+                        animatedOffset.snapTo(targetOffset.toFloat())
+                    } else {
+                        animatedOffset.animateTo(
+                            targetValue = targetOffset.toFloat(),
+                            animationSpec = tween(durationMillis = 500, easing = CarouselEasing)
+                        )
+                    }
+                }
+
+                // Only compose cards in or transitioning through the 3-card + fade window
+                val isVisible by remember(targetOffset) {
+                    derivedStateOf {
+                        abs(animatedOffset.value) <= 1.85f || abs(targetOffset) <= 1
+                    }
+                }
+                if (isVisible) {
+                    val isCenter = targetOffset == 0
+                    val isSideCard = abs(targetOffset) == 1
+                    val cardFlipped = if (isCenter) isCenterFlipped else true
+
+                    val blurModifier = if (enableSideBlur && isSideCard && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        Modifier.blur(3.dp)
+                    } else {
+                        Modifier
+                    }
+
                     Box(
                         modifier = Modifier
-                            .matchParentSize()
-                            .background(ObsidianBackground.copy(alpha = 0.28f))
-                    )
+                            .zIndex(if (isCenter) 3f else if (isSideCard) 2f else 1f)
+                            .graphicsLayer {
+                                val currentOffset = animatedOffset.value
+                                val absOffset = abs(currentOffset)
+                                val scale = 1f - (absOffset.coerceAtMost(1f) * 0.22f)
+                                scaleX = scale
+                                scaleY = scale
+                                alpha = if (absOffset <= 1f) {
+                                    1f - (absOffset * (if (style == CarouselStyle.FANNED) 0.36f else 0.42f))
+                                } else {
+                                    (1f - ((absOffset - 1f) / 0.85f)).coerceIn(0f, 1f) * 0.58f
+                                }
+                                if (style == CarouselStyle.FANNED) {
+                                    rotationZ = currentOffset.coerceIn(-1.4f, 1.4f) * 22f
+                                    translationX = currentOffset * (containerWidthPx * 0.40f)
+                                    translationY = absOffset.coerceAtMost(1.2f) * (cardHeightPx * 0.14f)
+                                } else {
+                                    rotationZ = 0f
+                                    translationX = currentOffset * (cardWidthPx * 0.94f)
+                                    translationY = 0f
+                                }
+                            }
+                            .then(blurModifier)
+                            .testTag("${testTagPrefix}_card_$index")
+                    ) {
+                        FlipCard(
+                            card = card,
+                            isFlipped = cardFlipped,
+                            isCenter = isCenter,
+                            cardWidth = cardWidth,
+                            cardHeight = cardHeight,
+                            defaultBackgroundResId = defaultBackgroundResId,
+                            reducedMotion = reducedMotion,
+                            onClick = {
+                                if (isCenter) {
+                                    onFlipCenter()
+                                } else {
+                                    onSelectIndex(index)
+                                }
+                            },
+                            frontOverlay = {
+                                if (isCenter) {
+                                    centerFrontOverlay(card, cardWidth)
+                                }
+                            }
+                        )
+
+                        if (!isCenter) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .background(SideCardDimColor)
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -43,6 +43,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             watchingCenterIndex = loaded.watchingCenterIndex,
             settings = loaded.settings
         )
+        pruneUnusedFiles()
         startAutoRotateLoop()
     }
 
@@ -291,36 +292,6 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         updateSettings { it.copy(watchingCardSize = size) }
     }
 
-    fun setFavoritesBackground(uri: Uri) {
-        viewModelScope.launch {
-            val path = repository.saveResizedImage(uri, "fav_bg") ?: return@launch
-            updateSettings { it.copy(favoritesBgPath = path) }
-            showToast(getLocalizedString(R.string.toast_bg_updated, R.string.toast_bg_updated_hi))
-            pruneUnusedFiles()
-        }
-    }
-
-    fun removeFavoritesBackground() {
-        updateSettings { it.copy(favoritesBgPath = null) }
-        showToast(getLocalizedString(R.string.toast_bg_removed, R.string.toast_bg_removed_hi))
-        pruneUnusedFiles()
-    }
-
-    fun setWatchingBackground(uri: Uri) {
-        viewModelScope.launch {
-            val path = repository.saveResizedImage(uri, "watch_bg") ?: return@launch
-            updateSettings { it.copy(watchingBgPath = path) }
-            showToast(getLocalizedString(R.string.toast_bg_updated, R.string.toast_bg_updated_hi))
-            pruneUnusedFiles()
-        }
-    }
-
-    fun removeWatchingBackground() {
-        updateSettings { it.copy(watchingBgPath = null) }
-        showToast(getLocalizedString(R.string.toast_bg_removed, R.string.toast_bg_removed_hi))
-        pruneUnusedFiles()
-    }
-
     fun exportCardsBackup(destinationUri: Uri) {
         viewModelScope.launch {
             val state = _uiState.value
@@ -352,18 +323,13 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 return@launch
             }
             _uiState.update { state ->
-                val updatedSettings = state.settings.copy(
-                    favoritesBgPath = imported.favoritesBgPath ?: state.settings.favoritesBgPath,
-                    watchingBgPath = imported.watchingBgPath ?: state.settings.watchingBgPath
-                )
                 state.copy(
                     favorites = imported.favorites,
                     watching = imported.watching,
                     favoritesCenterIndex = 0,
                     watchingCenterIndex = 0,
                     isFavoritesCenterFlipped = false,
-                    isWatchingCenterFlipped = false,
-                    settings = updatedSettings
+                    isWatchingCenterFlipped = false
                 )
             }
             persistCurrentState()

@@ -29,9 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,13 +42,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.model.AppLanguage
 import com.example.model.PosterSettings
@@ -63,7 +59,8 @@ import com.example.ui.theme.DeepGreen
 import com.example.ui.theme.GlassPanel
 import com.example.ui.theme.MutedGrey
 import com.example.ui.theme.ObsidianBackground
-import java.io.File
+
+private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
 /**
  * Reusable Settings bottom sheet over a dark backdrop.
@@ -80,10 +77,6 @@ fun SettingsSheet(
     onSideCardsBlurChange: (Boolean) -> Unit,
     onGlowRotationChange: (Boolean) -> Unit,
     onWatchingCardSizeChange: (WatchingCardSize) -> Unit,
-    onPickFavoritesBg: () -> Unit,
-    onRemoveFavoritesBg: () -> Unit,
-    onPickWatchingBg: () -> Unit,
-    onRemoveWatchingBg: () -> Unit,
     onExportCards: () -> Unit,
     onImportCards: () -> Unit
 ) {
@@ -120,19 +113,17 @@ fun SettingsSheet(
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut()
         ) {
-            val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
             Column(
                 modifier = Modifier
                     .widthIn(max = 440.dp)
                     .fillMaxWidth()
-                    .clip(sheetShape)
+                    .clip(SheetShape)
                     .background(GlassPanel)
                     .border(
                         width = 1.dp,
                         color = AccentGreen.copy(alpha = 0.35f),
-                        shape = sheetShape
+                        shape = SheetShape
                     )
-                    // Consume clicks on the sheet surface so they don't close the backdrop
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -183,14 +174,8 @@ fun SettingsSheet(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 val isHinglish = settings.language == AppLanguage.HINGLISH
-                val uploadLabel = stringResource(
-                    if (isHinglish) R.string.action_upload_photo_hi else R.string.action_upload_photo
-                )
-                val removeLabel = stringResource(
-                    if (isHinglish) R.string.action_remove_bg_hi else R.string.action_remove_bg
-                )
 
-                // 0. Language (English / Hinglish)
+                // 1. Language (English / Hinglish)
                 Text(
                     text = stringResource(
                         if (isHinglish) R.string.settings_language_hi else R.string.settings_language
@@ -214,7 +199,7 @@ fun SettingsSheet(
                     modifier = Modifier.padding(vertical = 14.dp)
                 )
 
-                // 1. Favorites auto-rotate
+                // 2. Favorites auto-rotate
                 SettingsSwitchRow(
                     label = stringResource(R.string.settings_auto_rotate),
                     checked = settings.favoritesAutoRotate,
@@ -222,7 +207,7 @@ fun SettingsSheet(
                     onCheckedChange = onAutoRotateChange
                 )
 
-                // 2. Rotation speed
+                // 3. Rotation speed
                 Text(
                     text = stringResource(R.string.settings_rotation_speed),
                     style = MaterialTheme.typography.titleSmall,
@@ -245,7 +230,7 @@ fun SettingsSheet(
                     modifier = Modifier.padding(vertical = 14.dp)
                 )
 
-                // 3. Side cards blur
+                // 4. Side cards blur
                 SettingsSwitchRow(
                     label = stringResource(R.string.settings_side_blur),
                     checked = settings.sideCardsBlur,
@@ -253,7 +238,7 @@ fun SettingsSheet(
                     onCheckedChange = onSideCardsBlurChange
                 )
 
-                // 4. Background glow rotation
+                // 5. Background glow rotation
                 SettingsSwitchRow(
                     label = stringResource(R.string.settings_glow_rotation),
                     checked = settings.glowRotation,
@@ -261,7 +246,7 @@ fun SettingsSheet(
                     onCheckedChange = onGlowRotationChange
                 )
 
-                // 5. Watching card size
+                // 6. Watching card size
                 Text(
                     text = stringResource(R.string.settings_watching_size),
                     style = MaterialTheme.typography.titleSmall,
@@ -284,38 +269,7 @@ fun SettingsSheet(
                     modifier = Modifier.padding(vertical = 14.dp)
                 )
 
-                // 6. Favorites card background
-                BackgroundPickerRow(
-                    title = stringResource(R.string.settings_favorites_bg),
-                    imagePath = settings.favoritesBgPath,
-                    uploadLabel = uploadLabel,
-                    removeLabel = removeLabel,
-                    uploadTag = "upload_favorites_bg",
-                    removeTag = "remove_favorites_bg",
-                    onPick = onPickFavoritesBg,
-                    onRemove = onRemoveFavoritesBg
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // 7. Watching card background
-                BackgroundPickerRow(
-                    title = stringResource(R.string.settings_watching_bg),
-                    imagePath = settings.watchingBgPath,
-                    uploadLabel = uploadLabel,
-                    removeLabel = removeLabel,
-                    uploadTag = "upload_watching_bg",
-                    removeTag = "remove_watching_bg",
-                    onPick = onPickWatchingBg,
-                    onRemove = onRemoveWatchingBg
-                )
-
-                HorizontalDivider(
-                    color = MutedGrey.copy(alpha = 0.2f),
-                    modifier = Modifier.padding(vertical = 14.dp)
-                )
-
-                // 8. Backup & Restore (Export / Import all cards)
+                // 7. Backup & Restore (Export / Import all cards)
                 BackupRestoreSection(
                     isHinglish = isHinglish,
                     onExportCards = onExportCards,
@@ -402,102 +356,6 @@ private fun <T> SegmentedOptionRow(
 }
 
 @Composable
-private fun BackgroundPickerRow(
-    title: String,
-    imagePath: String?,
-    uploadLabel: String,
-    removeLabel: String,
-    uploadTag: String,
-    removeTag: String,
-    onPick: () -> Unit,
-    onRemove: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(ObsidianBackground.copy(alpha = 0.7f))
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // 2:3 thumbnail preview
-        val thumbShape = RoundedCornerShape(8.dp)
-        Box(
-            modifier = Modifier
-                .size(width = 36.dp, height = 54.dp)
-                .clip(thumbShape)
-                .background(GlassPanel)
-                .border(1.dp, AccentGreen.copy(alpha = 0.45f), thumbShape),
-            contentAlignment = Alignment.Center
-        ) {
-            if (imagePath != null) {
-                AsyncImage(
-                    model = File(imagePath),
-                    contentDescription = stringResource(R.string.cd_bg_preview),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.PhotoLibrary,
-                    contentDescription = null,
-                    tint = MutedGrey,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                color = CrispText
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(
-                    modifier = Modifier
-                        .height(36.dp)
-                        .clip(CircleShape)
-                        .background(AccentGreen)
-                        .clickable(onClick = onPick)
-                        .padding(horizontal = 14.dp)
-                        .testTag(uploadTag),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = uploadLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ObsidianBackground
-                    )
-                }
-
-                if (imagePath != null) {
-                    Box(
-                        modifier = Modifier
-                            .height(36.dp)
-                            .clip(CircleShape)
-                            .background(DeepGreen.copy(alpha = 0.45f))
-                            .border(1.dp, AccentGreen.copy(alpha = 0.4f), CircleShape)
-                            .clickable(onClick = onRemove)
-                            .padding(horizontal = 14.dp)
-                            .testTag(removeTag),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = removeLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = CrispText
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun BackupRestoreSection(
     isHinglish: Boolean,
     onExportCards: () -> Unit,
@@ -541,7 +399,7 @@ private fun BackupRestoreSection(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.UploadFile,
+                    painter = painterResource(R.drawable.ic_upload_file),
                     contentDescription = null,
                     tint = ObsidianBackground,
                     modifier = Modifier.size(18.dp)
@@ -571,7 +429,7 @@ private fun BackupRestoreSection(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Download,
+                    painter = painterResource(R.drawable.ic_download),
                     contentDescription = null,
                     tint = AccentGreen,
                     modifier = Modifier.size(18.dp)

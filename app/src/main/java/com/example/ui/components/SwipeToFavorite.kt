@@ -102,6 +102,12 @@ fun SwipeToFavorite(
 
     val borderColor = if (isCompleted) AccentGreen else MutedGrey.copy(alpha = 0.45f)
 
+    val pillBrush = remember {
+        Brush.horizontalGradient(
+            colors = listOf(ObsidianBackground, GlassPanel)
+        )
+    }
+
     // Full 48.dp touch container handles pointer events so touches near the pill edge
     // never leak through to FlipCard's tap-to-flip or Carousel's horizontal swipe.
     Box(
@@ -214,11 +220,7 @@ fun SwipeToFavorite(
                 .fillMaxWidth()
                 .height(pillHeight)
                 .clip(CircleShape)
-                .background(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(ObsidianBackground, GlassPanel)
-                    )
-                )
+                .background(brush = pillBrush)
                 .background(pillBgColor)
                 .border(width = 1.dp, color = borderColor, shape = CircleShape),
             contentAlignment = Alignment.CenterStart

@@ -11,11 +11,8 @@
     <string name="swipe_favorite_done">Added!</string>
     <string name="toast_card_removed">Card removed</string>
     <string name="toast_photo_updated">Photo updated</string>
-    <string name="toast_bg_removed">Background removed</string>
-    <string name="toast_bg_updated">Background updated</string>
     <string name="empty_watching_message">No cards yet. Tap + Photo below to choose an image.</string>
     <string name="empty_favorites_message">No favorites yet. Swipe \'Swipe to favorite\' on a Watching card.</string>
-    <string name="action_upload_photo">Choose photo</string>
     <string name="action_remove_bg">Remove</string>
     <string name="settings_language">Language</string>
 
@@ -24,11 +21,8 @@
     <string name="swipe_favorite_done_hi">Add ho gaya</string>
     <string name="toast_card_removed_hi">Card hata diya</string>
     <string name="toast_photo_updated_hi">Photo lag gayi</string>
-    <string name="toast_bg_removed_hi">Background hata diya</string>
-    <string name="toast_bg_updated_hi">Background lag gaya</string>
     <string name="empty_watching_message_hi">Koi card nahi hai. Neeche + dabao aur photo chuno.</string>
     <string name="empty_favorites_message_hi">Abhi koi favorite nahi hai. Watching card par \'Favorite me jodo\' swipe karo.</string>
-    <string name="action_upload_photo_hi">Photo chuno</string>
     <string name="action_remove_bg_hi">Hatao</string>
     <string name="settings_language_hi">Bhasha (Language)</string>
 
@@ -48,14 +42,11 @@
     <string name="size_small">Small</string>
     <string name="size_medium">Medium</string>
     <string name="size_large">Large</string>
-    <string name="settings_favorites_bg">Favorites card background</string>
-    <string name="settings_watching_bg">Watching card background</string>
 
     <string name="cd_favorites_count">Real favorites count: %1$d</string>
     <string name="cd_watching_count">Watching cards count: %1$d</string>
     <string name="cd_poster_front">Poster card front</string>
     <string name="cd_poster_back">Poster card back</string>
-    <string name="cd_bg_preview">Background thumbnail preview</string>
     <string name="cd_remove_favorite">Remove favorite card</string>
 
     <!-- Backup & Restore -->
