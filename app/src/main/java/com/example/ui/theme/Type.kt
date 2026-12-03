@@ -8,69 +8,67 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-// Rounded, bold sans-serif Google Fonts bundled locally
-val PosterDisplayFontFamily = FontFamily(
-    Font(R.font.fredoka, FontWeight.Bold),
-    Font(R.font.fredoka, FontWeight.SemiBold),
-    Font(R.font.fredoka, FontWeight.Medium)
-)
-
-val PosterBodyFontFamily = FontFamily(
-    Font(R.font.nunito, FontWeight.Bold),
-    Font(R.font.nunito, FontWeight.SemiBold),
-    Font(R.font.nunito, FontWeight.Medium),
-    Font(R.font.nunito, FontWeight.Normal)
+// Geometric sans-serif Google Font matching the card's EXP typography across the whole app
+val CardGeometricFontFamily = FontFamily(
+    Font(R.font.montserrat, FontWeight.Bold),
+    Font(R.font.montserrat, FontWeight.SemiBold),
+    Font(R.font.montserrat, FontWeight.Medium),
+    Font(R.font.montserrat, FontWeight.Normal)
 )
 
 val PosterBoxTypography = Typography(
     headlineSmall = TextStyle(
-        fontFamily = PosterDisplayFontFamily,
+        fontFamily = CardGeometricFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
+        fontSize = 21.sp,
         lineHeight = 26.sp,
-        letterSpacing = (-0.3).sp
+        letterSpacing = 0.2.sp
     ),
     titleMedium = TextStyle(
-        fontFamily = PosterDisplayFontFamily,
+        fontFamily = CardGeometricFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 15.sp,
         lineHeight = 20.sp,
-        letterSpacing = 0.2.sp
+        letterSpacing = 0.3.sp
     ),
     titleSmall = TextStyle(
-        fontFamily = PosterBodyFontFamily,
-        fontWeight = FontWeight.Bold,
+        fontFamily = CardGeometricFontFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 13.sp,
-        lineHeight = 18.sp
+        lineHeight = 18.sp,
+        letterSpacing = 0.2.sp
     ),
     bodyMedium = TextStyle(
-        fontFamily = PosterBodyFontFamily,
-        fontWeight = FontWeight.Bold,
+        fontFamily = CardGeometricFontFamily,
+        fontWeight = FontWeight.Medium,
         fontSize = 14.sp,
         lineHeight = 19.sp
     ),
     bodySmall = TextStyle(
-        fontFamily = PosterBodyFontFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = CardGeometricFontFamily,
+        fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp
     ),
     labelLarge = TextStyle(
-        fontFamily = PosterBodyFontFamily,
+        fontFamily = CardGeometricFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 13.sp,
-        lineHeight = 16.sp
+        lineHeight = 16.sp,
+        letterSpacing = 0.2.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = PosterBodyFontFamily,
-        fontWeight = FontWeight.Bold,
+        fontFamily = CardGeometricFontFamily,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
-        lineHeight = 14.sp
+        lineHeight = 14.sp,
+        letterSpacing = 0.2.sp
     ),
     labelSmall = TextStyle(
-        fontFamily = PosterBodyFontFamily,
+        fontFamily = CardGeometricFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 10.sp,
-        lineHeight = 12.sp
+        lineHeight = 12.sp,
+        letterSpacing = 0.2.sp
     )
 )
