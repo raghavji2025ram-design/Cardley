@@ -57,10 +57,10 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `app name matches Poster Box`() {
+    fun `app name matches MY EXP`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
-        assertEquals("Poster Box", appName)
+        assertEquals("MY EXP", appName)
     }
 
     @Test

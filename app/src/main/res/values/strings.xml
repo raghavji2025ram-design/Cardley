@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Poster Box</string>
+    <string name="app_name">MY EXP</string>
     <string name="section_favorites">Favorites</string>
     <string name="section_watching">Watching</string>
     <string name="action_remove">Remove</string>

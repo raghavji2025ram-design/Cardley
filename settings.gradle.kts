@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Poster Box"
+rootProject.name = "MY EXP"
 
 include(":app")

@@ -1,5 +1,5 @@
 {
-  "name": "Poster Box",
+  "name": "MY EXP",
   "description": "A sleek mobile tracker for movie, web series, and anime posters with 3D flippable cards and swipe-to-favorite carousels.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
