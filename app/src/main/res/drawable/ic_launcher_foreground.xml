@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/poster_box_icon_1796227215933"
+        android:drawable="@drawable/my_exp_logo_foreground"
         android:gravity="center" />
 </layer-list>

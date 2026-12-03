@@ -10,9 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,9 +26,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,8 +38,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -58,8 +58,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Interactive pill slider at the bottom of a Watching card's front face.
- * Dragging from ANYWHERE inside the pill slides the circular knob without
- * recomposing the parent carousel; crossing ~85% locks into "Add ho gaya"
+ * Dragging from ANYWHERE inside the pill slides the circular knob synchronously
+ * without recomposing the parent carousel; crossing ~85% locks into "Add ho gaya"
  * and triggers [onSwipedToFavorite].
  */
 @Composable
@@ -72,18 +72,24 @@ fun SwipeToFavorite(
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    val latestOnSwiped by rememberUpdatedState(onSwipedToFavorite)
+    val latestReducedMotion by rememberUpdatedState(reducedMotion)
 
-    val pillHeight = (cardWidth * 0.23f).coerceIn(32.dp, 42.dp)
+    val pillHeight = (cardWidth * 0.24f).coerceIn(34.dp, 42.dp)
     val knobPadding = 3.dp
     val knobSize = pillHeight - (knobPadding * 2)
     val labelFontSize = (cardWidth.value * 0.068f).coerceIn(9.5f, 12.5f).sp
 
     var isCompleted by remember(cardId) { mutableStateOf(false) }
-    val knobOffsetPx = remember(cardId) { Animatable(0f) }
+    var isActivelyDragging by remember(cardId) { mutableStateOf(false) }
+    var dragKnobOffsetPx by remember(cardId) { mutableFloatStateOf(0f) }
+    val animKnobOffsetPx = remember(cardId) { Animatable(0f) }
 
     LaunchedEffect(cardId) {
         isCompleted = false
-        knobOffsetPx.snapTo(0f)
+        isActivelyDragging = false
+        dragKnobOffsetPx = 0f
+        animKnobOffsetPx.snapTo(0f)
     }
 
     val pillBgColor by animateColorAsState(
@@ -94,15 +100,114 @@ fun SwipeToFavorite(
 
     val borderColor = if (isCompleted) AccentGreen else MutedGrey.copy(alpha = 0.45f)
 
-    // Outer 48.dp touch container ensures comfortable touch target height
+    // Full 48.dp touch container handles pointer events so touches near the pill edge
+    // never leak through to FlipCard's tap-to-flip or Carousel's horizontal swipe.
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(48.dp)
+            .pointerInput(cardId, knobSize) {
+                val knobSizePx = with(density) { knobSize.toPx() }
+                val knobPaddingPx = with(density) { knobPadding.toPx() }
+                val knobHalfPx = knobSizePx * 0.5f
+                val dragSlopPx = with(density) { 4.dp.toPx() }
+                val catchUpDistancePx = with(density) { 24.dp.toPx() }
+
+                awaitEachGesture {
+                    val down = awaitFirstDown(
+                        requireUnconsumed = false,
+                        pass = PointerEventPass.Main
+                    )
+                    down.consume()
+                    if (isCompleted) return@awaitEachGesture
+
+                    val maxTravelPx = (size.width - knobSizePx - (knobPaddingPx * 2f)).coerceAtLeast(1f)
+                    val startX = down.position.x
+                    val startedOnKnob = startX <= (knobSizePx + knobPaddingPx * 3f)
+                    var totalDragX = 0f
+                    var hasCrossedSlop = false
+                    var completedDuringGesture = false
+
+                    scope.launch { animKnobOffsetPx.stop() }
+
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        change.consume()
+
+                        if (!change.pressed) {
+                            break
+                        }
+
+                        if (!completedDuringGesture) {
+                            val dx = change.position.x - change.previousPosition.x
+                            totalDragX = (totalDragX + dx).coerceAtLeast(0f)
+
+                            if (!hasCrossedSlop && totalDragX > dragSlopPx) {
+                                hasCrossedSlop = true
+                                isActivelyDragging = true
+                            }
+
+                            if (hasCrossedSlop) {
+                                val rawDragOffset = totalDragX.coerceIn(0f, maxTravelPx)
+                                val nextOffset = if (startedOnKnob) {
+                                    rawDragOffset
+                                } else {
+                                    // When starting anywhere inside the pill, smoothly catch the knob
+                                    // up to the finger position so swiping right from the middle/right
+                                    // reaches 85%+ cleanly without jumping on a pure tap.
+                                    val pointerTarget = (change.position.x - knobHalfPx).coerceIn(0f, maxTravelPx)
+                                    val blend = (totalDragX / catchUpDistancePx).coerceIn(0f, 1f)
+                                    maxOf(rawDragOffset, pointerTarget * blend)
+                                }
+                                dragKnobOffsetPx = nextOffset
+
+                                if (nextOffset >= maxTravelPx * 0.85f) {
+                                    completedDuringGesture = true
+                                    isCompleted = true
+                                    isActivelyDragging = false
+                                    scope.launch {
+                                        animKnobOffsetPx.snapTo(nextOffset)
+                                        if (latestReducedMotion) {
+                                            animKnobOffsetPx.snapTo(maxTravelPx)
+                                        } else {
+                                            animKnobOffsetPx.animateTo(
+                                                targetValue = maxTravelPx,
+                                                animationSpec = tween(140)
+                                            )
+                                        }
+                                    }
+                                    latestOnSwiped()
+                                }
+                            }
+                        }
+                    }
+
+                    if (!completedDuringGesture && !isCompleted) {
+                        val releaseOffset = if (isActivelyDragging) dragKnobOffsetPx else animKnobOffsetPx.value
+                        isActivelyDragging = false
+                        dragKnobOffsetPx = 0f
+                        scope.launch {
+                            animKnobOffsetPx.snapTo(releaseOffset)
+                            if (latestReducedMotion) {
+                                animKnobOffsetPx.snapTo(0f)
+                            } else {
+                                animKnobOffsetPx.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             .testTag("swipe_to_favorite_$cardId"),
         contentAlignment = Alignment.BottomCenter
     ) {
-        BoxWithConstraints(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(pillHeight)
@@ -113,60 +218,7 @@ fun SwipeToFavorite(
                     )
                 )
                 .background(pillBgColor)
-                .border(width = 1.dp, color = borderColor, shape = CircleShape)
-                .pointerInput(cardId, isCompleted) {
-                    if (isCompleted) return@pointerInput
-                    val maxTravelPx = with(density) {
-                        (size.width - knobSize.toPx() - (knobPadding * 2).toPx()).coerceAtLeast(1f)
-                    }
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        down.consume()
-
-                        var completedDuringDrag = false
-                        horizontalDrag(down.id) { change ->
-                            change.consume()
-                            if (!completedDuringDrag) {
-                                val deltaX = change.positionChange().x
-                                val next = (knobOffsetPx.value + deltaX).coerceIn(0f, maxTravelPx)
-                                scope.launch {
-                                    knobOffsetPx.snapTo(next)
-                                }
-                                if (next >= maxTravelPx * 0.85f) {
-                                    completedDuringDrag = true
-                                    isCompleted = true
-                                    scope.launch {
-                                        if (reducedMotion) {
-                                            knobOffsetPx.snapTo(maxTravelPx)
-                                        } else {
-                                            knobOffsetPx.animateTo(
-                                                targetValue = maxTravelPx,
-                                                animationSpec = tween(140)
-                                            )
-                                        }
-                                    }
-                                    onSwipedToFavorite()
-                                }
-                            }
-                        }
-
-                        if (!completedDuringDrag && !isCompleted) {
-                            scope.launch {
-                                if (reducedMotion) {
-                                    knobOffsetPx.snapTo(0f)
-                                } else {
-                                    knobOffsetPx.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                                            stiffness = Spring.StiffnessMediumLow
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                    }
-                },
+                .border(width = 1.dp, color = borderColor, shape = CircleShape),
             contentAlignment = Alignment.CenterStart
         ) {
             // Centered Hinglish label
@@ -197,7 +249,11 @@ fun SwipeToFavorite(
                     .padding(start = knobPadding)
                     .size(knobSize)
                     .graphicsLayer {
-                        translationX = knobOffsetPx.value
+                        translationX = if (isActivelyDragging) {
+                            dragKnobOffsetPx
+                        } else {
+                            animKnobOffsetPx.value
+                        }
                     }
                     .clip(CircleShape)
                     .background(if (isCompleted) ObsidianBackground else CrispText),
