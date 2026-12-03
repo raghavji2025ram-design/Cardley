@@ -150,14 +150,16 @@ fun PosterBoxScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(vertical = 10.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             // 1. HEADER
-            PosterBoxHeader(
-                realFavoritesCount = uiState.realFavoritesCount,
-                watchingCount = uiState.watching.size
-            )
+            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                PosterBoxHeader(
+                    realFavoritesCount = uiState.realFavoritesCount,
+                    watchingCount = uiState.watching.size
+                )
+            }
 
             Spacer(modifier = Modifier.height(6.dp))
 
@@ -166,12 +168,13 @@ fun PosterBoxScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1.12f)
+                    .weight(1.06f)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp),
+                        .padding(horizontal = 16.dp)
+                        .height(42.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -220,7 +223,7 @@ fun PosterBoxScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(2.dp))
 
                 Box(
                     modifier = Modifier
@@ -267,7 +270,7 @@ fun PosterBoxScreen(
                             centerIndex = uiState.favoritesCenterIndex,
                             isCenterFlipped = uiState.isFavoritesCenterFlipped,
                             style = CarouselStyle.FANNED,
-                            heightFraction = 0.88f,
+                            heightFraction = 0.80f,
                             enableSideBlur = uiState.settings.sideCardsBlur,
                             defaultBackgroundResId = R.drawable.favorite_card_default_bg,
                             reducedMotion = reducedMotion,
@@ -279,21 +282,26 @@ fun PosterBoxScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-                if (uiState.favorites.isNotEmpty()) {
-                    FavoritesDotsIndicator(
-                        count = uiState.favorites.size,
-                        activeIndex = uiState.favoritesCenterIndex,
-                        reducedMotion = reducedMotion,
-                        onDotClick = viewModel::selectFavoritesIndex
-                    )
-                } else {
-                    Spacer(modifier = Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (uiState.favorites.isNotEmpty()) {
+                        FavoritesDotsIndicator(
+                            count = uiState.favorites.size,
+                            activeIndex = uiState.favoritesCenterIndex,
+                            reducedMotion = reducedMotion,
+                            onDotClick = viewModel::selectFavoritesIndex
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // 3. WATCHING SECTION (medium size)
             Column(
@@ -301,13 +309,21 @@ fun PosterBoxScreen(
                     .fillMaxWidth()
                     .weight(1.0f)
             ) {
-                Text(
-                    text = stringResource(R.string.section_watching),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = CrispText
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .height(34.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.section_watching),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = CrispText
+                    )
+                }
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(2.dp))
 
                 Box(
                     modifier = Modifier
@@ -368,15 +384,17 @@ fun PosterBoxScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             // 4. BOTTOM PILL BAR (always visible)
-            BottomPillBar(
-                onRemoveClick = viewModel::removeCenterWatchingCard,
-                onAddPhotoClick = {
-                    photoPickerLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                },
-                onSettingsClick = viewModel::openSettings
-            )
+            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                BottomPillBar(
+                    onRemoveClick = viewModel::removeCenterWatchingCard,
+                    onAddPhotoClick = {
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onSettingsClick = viewModel::openSettings
+                )
+            }
         }
 
         // Top green toast notification
@@ -600,11 +618,12 @@ private fun WatchingConicGlow(
 private fun FavoritesEmptyState(message: String) {
     Column(
         modifier = Modifier
-            .widthIn(max = 260.dp)
+            .padding(horizontal = 24.dp)
+            .widthIn(min = 210.dp, max = 270.dp)
             .clip(EmptyStateShape)
             .background(GlassPanel.copy(alpha = 0.8f))
             .border(1.dp, AccentGreen.copy(alpha = 0.28f), EmptyStateShape)
-            .padding(horizontal = 20.dp, vertical = 18.dp)
+            .padding(horizontal = 20.dp, vertical = 20.dp)
             .testTag("favorites_empty_state"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -628,11 +647,12 @@ private fun FavoritesEmptyState(message: String) {
 private fun WatchingEmptyState(message: String) {
     Column(
         modifier = Modifier
-            .widthIn(max = 260.dp)
+            .padding(horizontal = 24.dp)
+            .widthIn(min = 210.dp, max = 270.dp)
             .clip(EmptyStateShape)
             .background(GlassPanel.copy(alpha = 0.8f))
             .border(1.dp, AccentGreen.copy(alpha = 0.28f), EmptyStateShape)
-            .padding(horizontal = 20.dp, vertical = 18.dp)
+            .padding(horizontal = 20.dp, vertical = 20.dp)
             .testTag("watching_empty_state"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)

@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -106,14 +107,13 @@ fun Carousel(
         val availableHeight = maxHeight
         val availableWidth = maxWidth
 
-        // Compute exact 2:3 poster dimensions from section height, clamped to screen width
-        val maxCardWidthForViewport = availableWidth * (if (style == CarouselStyle.FANNED) 0.44f else 0.46f)
+        // Compute exact 2:3 poster dimensions from section height, clamped so tilted side cards fit unclipped
+        val maxCardWidthForViewport = availableWidth * (if (style == CarouselStyle.FANNED) 0.37f else 0.39f)
         val desiredCardHeight = (availableHeight * heightFraction).coerceAtLeast(96.dp)
         val rawCardWidth = desiredCardHeight * (2f / 3f)
         val cardWidth = minOf(rawCardWidth, maxCardWidthForViewport)
         val cardHeight = cardWidth * 1.5f
 
-        val containerWidthPx = with(density) { availableWidth.toPx() }
         val cardWidthPx = with(density) { cardWidth.toPx() }
         val cardHeightPx = with(density) { cardHeight.toPx() }
 
@@ -152,7 +152,7 @@ fun Carousel(
                     val cardFlipped = if (isCenter) isCenterFlipped else true
 
                     val blurModifier = if (enableSideBlur && isSideCard && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        Modifier.blur(3.dp)
+                        Modifier.blur(3.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
                     } else {
                         Modifier
                     }
@@ -172,12 +172,12 @@ fun Carousel(
                                     (1f - ((absOffset - 1f) / 0.85f)).coerceIn(0f, 1f) * 0.58f
                                 }
                                 if (style == CarouselStyle.FANNED) {
-                                    rotationZ = currentOffset.coerceIn(-1.4f, 1.4f) * 22f
-                                    translationX = currentOffset * (containerWidthPx * 0.40f)
-                                    translationY = absOffset.coerceAtMost(1.2f) * (cardHeightPx * 0.14f)
+                                    rotationZ = currentOffset.coerceIn(-1.4f, 1.4f) * 20f
+                                    translationX = currentOffset * (cardWidthPx * 0.64f)
+                                    translationY = (absOffset.coerceAtMost(1.2f) * 0.08f - 0.02f) * cardHeightPx
                                 } else {
                                     rotationZ = 0f
-                                    translationX = currentOffset * (cardWidthPx * 0.94f)
+                                    translationX = currentOffset * (cardWidthPx * 0.80f)
                                     translationY = 0f
                                 }
                             }
