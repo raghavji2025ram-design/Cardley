@@ -382,7 +382,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun openSettings() {
-        _uiState.update { it.copy(isSettingsOpen = true) }
+        _uiState.update { it.copy(isSettingsOpen = true, isCategoryMenuOpen = false) }
     }
 
     fun closeSettings() {
@@ -390,11 +390,15 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun openSearch() {
+        searchJob?.cancel()
         _uiState.update { state ->
+            val categoryChanged = state.searchCategory != state.activeCategory
             state.copy(
                 isSearchOpen = true,
                 isCategoryMenuOpen = false,
-                searchCategory = state.activeCategory
+                searchCategory = state.activeCategory,
+                searchQuery = if (categoryChanged) "" else state.searchQuery,
+                searchResultsState = if (categoryChanged) SearchResultsState.Idle else state.searchResultsState
             )
         }
     }
@@ -466,6 +470,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
 
     fun addSearchPosterToWatching(result: PosterSearchResult) {
         val current = _uiState.value
+        if (result.category != current.activeCategory) return
         if (result.id in current.addingSearchIds || result.id in current.addedSearchIds) return
         playSwipeIfEnabled()
 
@@ -485,7 +490,10 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
 
             val newCard = PosterCard(frontPath = savedPath, isPlaceholder = false)
             _uiState.update { state ->
-                val targetCategory = result.category
+                val targetCategory = state.activeCategory
+                if (result.category != targetCategory) {
+                    return@update state.copy(addingSearchIds = state.addingSearchIds - result.id)
+                }
                 val syncedCategories = state.categories.toMutableMap().apply {
                     this[state.activeCategory] = CategoryCollection(
                         favorites = state.favorites,

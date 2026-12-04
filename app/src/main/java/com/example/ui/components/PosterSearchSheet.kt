@@ -379,11 +379,14 @@ fun PosterSearchSheet(
                 }
 
                 // Search input field
+                val hintResId = when (searchCategory) {
+                    MediaCategory.ANIME -> if (isHinglish) R.string.search_hint_anime_hi else R.string.search_hint_anime
+                    MediaCategory.SERIES -> if (isHinglish) R.string.search_hint_series_hi else R.string.search_hint_series
+                    MediaCategory.MOVIE -> if (isHinglish) R.string.search_hint_movie_hi else R.string.search_hint_movie
+                }
                 SearchInputPill(
                     query = searchQuery,
-                    placeholder = stringResource(
-                        if (isHinglish) R.string.search_hint_hi else R.string.search_hint
-                    ),
+                    placeholder = stringResource(hintResId),
                     focusRequester = focusRequester,
                     onQueryChange = onQueryChange,
                     onSearchAction = {
@@ -394,10 +397,10 @@ fun PosterSearchSheet(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Category selector row: Anime / Series / Movie
-                SearchCategoryTabs(
-                    selectedCategory = searchCategory,
-                    onSelectCategory = onCategoryChange
+                // Locked active section banner: keeps Anime, Series, and Movie strictly separate
+                SearchLockedSectionPill(
+                    category = searchCategory,
+                    isHinglish = isHinglish
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -563,51 +566,40 @@ private fun SearchInputPill(
 }
 
 @Composable
-private fun SearchCategoryTabs(
-    selectedCategory: MediaCategory,
-    onSelectCategory: (MediaCategory) -> Unit
+private fun SearchLockedSectionPill(
+    category: MediaCategory,
+    isHinglish: Boolean
 ) {
-    val options = listOf(
-        MediaCategory.ANIME to stringResource(R.string.category_anime),
-        MediaCategory.SERIES to stringResource(R.string.category_series),
-        MediaCategory.MOVIE to stringResource(R.string.category_movie)
-    )
+    val labelRes = when (category) {
+        MediaCategory.ANIME -> if (isHinglish) R.string.search_lock_anime_hi else R.string.search_lock_anime
+        MediaCategory.SERIES -> if (isHinglish) R.string.search_lock_series_hi else R.string.search_lock_series
+        MediaCategory.MOVIE -> if (isHinglish) R.string.search_lock_movie_hi else R.string.search_lock_movie
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(ObsidianBackground)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(DeepGreen.copy(alpha = 0.35f))
+            .border(1.dp, AccentGreen.copy(alpha = 0.48f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 9.dp)
+            .testTag("search_locked_category_pill"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
     ) {
-        options.forEach { (category, label) ->
-            val isSelected = category == selectedCategory
-            val bgColor by animateColorAsState(
-                targetValue = if (isSelected) AccentGreen else Color.Transparent,
-                label = "search_tab_bg_${category.name}"
-            )
-            val textColor by animateColorAsState(
-                targetValue = if (isSelected) ObsidianBackground else CrispText,
-                label = "search_tab_text_${category.name}"
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(bgColor)
-                    .clickable { onSelectCategory(category) }
-                    .testTag("search_tab_${category.name.lowercase()}"),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = textColor,
-                    maxLines = 1
-                )
-            }
-        }
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(AccentGreen)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = stringResource(labelRes),
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            color = CrispText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

@@ -22,7 +22,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +48,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,17 +60,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -150,10 +149,7 @@ fun PosterBoxScreen(
         }
     }
 
-    val density = LocalDensity.current
-    val headerTouchMarginPx = with(density) { 12.dp.toPx() }
-    var rootOriginInWindow by remember { mutableStateOf(Offset.Zero) }
-    var headerBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    var lastHeaderPointerDownId by remember { mutableStateOf<PointerId?>(null) }
 
     BackHandler(enabled = uiState.isCategoryMenuOpen && !uiState.isSettingsOpen && !uiState.isSearchOpen) {
         viewModel.closeCategoryMenu()
@@ -163,32 +159,20 @@ fun PosterBoxScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianBackground)
-            .onGloballyPositioned { coords ->
-                rootOriginInWindow = coords.positionInRoot()
-            }
             .pointerInput(uiState.isCategoryMenuOpen, uiState.isSettingsOpen, uiState.isSearchOpen) {
                 if (uiState.isCategoryMenuOpen && !uiState.isSettingsOpen && !uiState.isSearchOpen) {
                     awaitPointerEventScope {
-                        while (currentEvent.changes.any { it.pressed }) {
-                            awaitPointerEvent(PointerEventPass.Initial)
-                        }
                         while (true) {
-                            val down = awaitFirstDown(
-                                requireUnconsumed = false,
-                                pass = PointerEventPass.Initial
-                            )
-                            val touchInRoot = down.position + rootOriginInWindow
-                            val safeBounds = if (headerBoundsInRoot.isEmpty) {
-                                Rect.Zero
-                            } else {
-                                headerBoundsInRoot.inflate(headerTouchMarginPx)
+                            val event = awaitPointerEvent(PointerEventPass.Final)
+                            val downChange = event.changes.firstOrNull { it.changedToDownIgnoreConsumed() }
+                            if (downChange != null) {
+                                if (downChange.id == lastHeaderPointerDownId) {
+                                    lastHeaderPointerDownId = null
+                                } else {
+                                    lastHeaderPointerDownId = null
+                                    viewModel.closeCategoryMenu(fromOutsideTouch = true)
+                                }
                             }
-                            if (!safeBounds.isEmpty && !safeBounds.contains(touchInRoot)) {
-                                viewModel.closeCategoryMenu(fromOutsideTouch = true)
-                            }
-                            do {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                            } while (event.changes.any { it.pressed })
                         }
                     }
                 }
@@ -211,7 +195,7 @@ fun PosterBoxScreen(
                     activeCategory = uiState.activeCategory,
                     isMenuOpen = uiState.isCategoryMenuOpen,
                     reducedMotion = reducedMotion,
-                    onHeaderBoundsChanged = { headerBoundsInRoot = it },
+                    onHeaderPointerDown = { pointerId -> lastHeaderPointerDownId = pointerId },
                     onToggleMenu = viewModel::toggleCategoryMenu,
                     onSelectCategory = viewModel::selectCategory
                 )
@@ -511,11 +495,12 @@ private fun PosterBoxHeader(
     activeCategory: MediaCategory,
     isMenuOpen: Boolean,
     reducedMotion: Boolean,
-    onHeaderBoundsChanged: (Rect) -> Unit,
+    onHeaderPointerDown: (PointerId) -> Unit,
     onToggleMenu: () -> Unit,
     onSelectCategory: (MediaCategory) -> Unit
 ) {
     val menuToggleCd = stringResource(R.string.cd_toggle_category_menu)
+    val myExpInteractionSource = remember { MutableInteractionSource() }
     val myExpBgColor by animateColorAsState(
         targetValue = if (isMenuOpen) DeepGreen else AccentGreen,
         label = "my_exp_bg"
@@ -532,17 +517,28 @@ private fun PosterBoxHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .onGloballyPositioned { coords ->
-                onHeaderBoundsChanged(coords.boundsInRoot())
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val down = event.changes.firstOrNull { it.changedToDownIgnoreConsumed() }
+                        if (down != null) {
+                            onHeaderPointerDown(down.id)
+                        }
+                    }
+                }
             },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Box(
             modifier = Modifier
                 .minimumInteractiveComponentSize()
-                .clip(CircleShape)
-                .clickable(onClick = onToggleMenu)
+                .clickable(
+                    interactionSource = myExpInteractionSource,
+                    indication = null,
+                    onClick = onToggleMenu
+                )
                 .semantics { contentDescription = menuToggleCd }
                 .testTag("my_exp_menu_button"),
             contentAlignment = Alignment.CenterStart
@@ -553,7 +549,8 @@ private fun PosterBoxHeader(
                     .clip(CircleShape)
                     .background(myExpBgColor)
                     .border(1.2.dp, myExpBorderColor, CircleShape)
-                    .padding(horizontal = 14.dp),
+                    .indication(myExpInteractionSource, ripple())
+                    .padding(horizontal = 13.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -577,12 +574,13 @@ private fun PosterBoxHeader(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CategoryOptionButton(
                         label = stringResource(R.string.category_anime),
                         isSelected = activeCategory == MediaCategory.ANIME,
+                        enabled = isMenuOpen,
                         testTag = "category_button_anime",
                         modifier = Modifier.weight(1f),
                         onClick = { onSelectCategory(MediaCategory.ANIME) }
@@ -590,6 +588,7 @@ private fun PosterBoxHeader(
                     CategoryOptionButton(
                         label = stringResource(R.string.category_series),
                         isSelected = activeCategory == MediaCategory.SERIES,
+                        enabled = isMenuOpen,
                         testTag = "category_button_series",
                         modifier = Modifier.weight(1f),
                         onClick = { onSelectCategory(MediaCategory.SERIES) }
@@ -597,6 +596,7 @@ private fun PosterBoxHeader(
                     CategoryOptionButton(
                         label = stringResource(R.string.category_movie),
                         isSelected = activeCategory == MediaCategory.MOVIE,
+                        enabled = isMenuOpen,
                         testTag = "category_button_movie",
                         modifier = Modifier.weight(1f),
                         onClick = { onSelectCategory(MediaCategory.MOVIE) }
@@ -611,10 +611,12 @@ private fun PosterBoxHeader(
 private fun CategoryOptionButton(
     label: String,
     isSelected: Boolean,
+    enabled: Boolean,
     testTag: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val optionInteractionSource = remember { MutableInteractionSource() }
     val containerColor by animateColorAsState(
         targetValue = if (isSelected) AccentGreen else DeepGreen.copy(alpha = 0.45f),
         label = "cat_bg_$testTag"
@@ -631,8 +633,12 @@ private fun CategoryOptionButton(
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .clip(CircleShape)
-            .clickable(onClick = onClick)
+            .clickable(
+                enabled = enabled,
+                interactionSource = optionInteractionSource,
+                indication = null,
+                onClick = onClick
+            )
             .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
@@ -643,12 +649,13 @@ private fun CategoryOptionButton(
                 .clip(CircleShape)
                 .background(containerColor)
                 .border(1.dp, borderColor, CircleShape)
-                .padding(horizontal = 6.dp),
+                .indication(optionInteractionSource, ripple())
+                .padding(horizontal = 4.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 color = textColor,
                 maxLines = 1,
                 softWrap = false,

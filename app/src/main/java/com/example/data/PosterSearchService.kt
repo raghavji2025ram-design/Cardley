@@ -3,6 +3,8 @@ package com.example.data
 import com.example.model.MediaCategory
 import com.example.model.PosterSearchResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -12,14 +14,21 @@ import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import kotlin.math.abs
 
 /**
- * Fetches real 2:3 portrait posters from public HTTPS APIs without requiring an API key:
- * - ANIME: AniList GraphQL API (with Jikan v4 fallback)
- * - SERIES: TVmaze API
- * - MOVIE: iTunes Search API (US + IN stores for global & Bollywood/regional coverage)
+ * Fetches strictly separated 2:3 portrait posters from public HTTPS APIs without requiring an API key:
+ * - ANIME: Only Anime (Anime Series, Anime Movies, OVAs, ONAs, Specials) via AniList + Jikan fallback.
+ * - SERIES: Only non-anime TV Series via TVmaze + AniList cross-filter to strip dubbed/untagged anime.
+ * - MOVIE: Only non-anime feature Movies via iTunes Search (US + IN) + genre/studio/AniList cross-filter.
  */
 class PosterSearchService {
+
+    internal data class AniListTitleEntry(
+        val englishNorm: String?,
+        val romajiNorm: String?,
+        val seasonYear: Int
+    )
 
     suspend fun searchPosters(
         query: String,
@@ -49,9 +58,16 @@ class PosterSearchService {
     private fun queryAniList(query: String): List<PosterSearchResult> {
         val graphqlQuery = """
             query (${'$'}search: String) {
-              Page(page: 1, perPage: 16) {
-                media(search: ${'$'}search, type: ANIME, isAdult: false, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
+              Page(page: 1, perPage: 18) {
+                media(
+                  search: ${'$'}search,
+                  type: ANIME,
+                  format_in: [TV, TV_SHORT, MOVIE, SPECIAL, OVA, ONA],
+                  isAdult: false,
+                  sort: [SEARCH_MATCH, POPULARITY_DESC]
+                ) {
                   id
+                  format
                   title {
                     english
                     romaji
@@ -89,8 +105,14 @@ class PosterSearchService {
                 ?.takeIf { it.isNotBlank() && it != "null" }
                 ?: titleObj?.optString("romaji")?.takeIf { it.isNotBlank() && it != "null" }
                 ?: continue
+            val format = item.optString("format")
+            val typeLabel = if (format.equals("MOVIE", ignoreCase = true)) {
+                "Anime Movie"
+            } else {
+                "Anime Series"
+            }
             val year = item.optInt("seasonYear", 0)
-            val subtitle = if (year > 0) "Anime • $year" else "Anime"
+            val subtitle = if (year > 0) "$typeLabel • $year" else typeLabel
 
             results.add(
                 PosterSearchResult(
@@ -107,13 +129,20 @@ class PosterSearchService {
 
     private fun queryJikanAnime(query: String): List<PosterSearchResult> {
         val encoded = URLEncoder.encode(query, "UTF-8")
-        val responseText = httpGet("https://api.jikan.moe/v4/anime?q=$encoded&limit=16&sfw=true")
+        val responseText = httpGet("https://api.jikan.moe/v4/anime?q=$encoded&limit=18&sfw=true")
         val root = JSONObject(responseText)
         val data = root.optJSONArray("data") ?: return emptyList()
 
         val results = ArrayList<PosterSearchResult>(data.length())
         for (i in 0 until data.length()) {
             val item = data.optJSONObject(i) ?: continue
+            val jikanType = item.optString("type")
+            if (jikanType.equals("Music", ignoreCase = true) ||
+                jikanType.equals("CM", ignoreCase = true) ||
+                jikanType.equals("PV", ignoreCase = true)
+            ) {
+                continue
+            }
             val jpg = item.optJSONObject("images")?.optJSONObject("jpg") ?: continue
             val posterUrl = jpg.optString("large_image_url").ifBlank { jpg.optString("image_url") }
             if (!posterUrl.startsWith("https://")) continue
@@ -122,8 +151,13 @@ class PosterSearchService {
                 .takeIf { it.isNotBlank() && it != "null" }
                 ?: item.optString("title").takeIf { it.isNotBlank() }
                 ?: continue
+            val typeLabel = if (jikanType.equals("Movie", ignoreCase = true)) {
+                "Anime Movie"
+            } else {
+                "Anime Series"
+            }
             val year = item.optInt("year", 0)
-            val subtitle = if (year > 0) "Anime • $year" else "Anime"
+            val subtitle = if (year > 0) "$typeLabel • $year" else typeLabel
 
             results.add(
                 PosterSearchResult(
@@ -138,10 +172,30 @@ class PosterSearchService {
         return results
     }
 
-    private fun searchSeries(query: String): List<PosterSearchResult> {
+    private suspend fun searchSeries(query: String): List<PosterSearchResult> {
         val encoded = URLEncoder.encode(query, "UTF-8")
         val responseText = httpGet("https://api.tvmaze.com/search/shows?q=$encoded")
         val array = JSONArray(responseText)
+
+        // Check whether any result is marked Animation so we only cross-query AniList when needed
+        var hasAnimationCandidate = false
+        for (i in 0 until array.length()) {
+            val show = array.optJSONObject(i)?.optJSONObject("show") ?: continue
+            if (show.optString("type").equals("Animation", ignoreCase = true)) {
+                hasAnimationCandidate = true
+                break
+            }
+        }
+        val aniListSeriesTitles = if (hasAnimationCandidate) {
+            runCatching {
+                fetchAniListTitleEntries(
+                    query = query,
+                    formats = listOf("TV", "TV_SHORT", "OVA", "ONA", "SPECIAL")
+                )
+            }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
 
         val results = ArrayList<PosterSearchResult>(array.length())
         for (i in 0 until array.length()) {
@@ -153,8 +207,33 @@ class PosterSearchService {
             if (!posterUrl.startsWith("https://")) continue
 
             val title = show.optString("name").takeIf { it.isNotBlank() } ?: continue
-            val year = show.optString("premiered").takeIf { it.length >= 4 }?.substring(0, 4)
-            val subtitle = if (year != null) "Series • $year" else "Series"
+            val type = show.optString("type")
+            val language = show.optString("language")
+            val genresArray = show.optJSONArray("genres")
+            val genres = buildList {
+                if (genresArray != null) {
+                    for (g in 0 until genresArray.length()) {
+                        val genre = genresArray.optString(g)
+                        if (genre.isNotBlank()) add(genre)
+                    }
+                }
+            }
+            val yearStr = show.optString("premiered").takeIf { it.length >= 4 }?.substring(0, 4)
+            val yearInt = yearStr?.toIntOrNull()
+
+            if (!isAllowedSeriesShow(
+                    type = type,
+                    language = language,
+                    genres = genres,
+                    title = title,
+                    premieredYear = yearInt,
+                    aniListAnimeSeries = aniListSeriesTitles
+                )
+            ) {
+                continue
+            }
+
+            val subtitle = if (yearStr != null) "Series • $yearStr" else "Series"
 
             results.add(
                 PosterSearchResult(
@@ -170,34 +249,84 @@ class PosterSearchService {
         return results
     }
 
-    private fun searchMovies(query: String): List<PosterSearchResult> {
-        val usResults = runCatching { queryItunesMovies(query, "US") }.getOrDefault(emptyList())
-        if (usResults.size >= 8) return usResults
+    private suspend fun searchMovies(query: String): List<PosterSearchResult> = coroutineScope {
+        val aniListDeferred = async {
+            runCatching {
+                fetchAniListTitleEntries(
+                    query = query,
+                    formats = listOf("MOVIE")
+                )
+            }.getOrDefault(emptyList())
+        }
 
-        val inResults = runCatching { queryItunesMovies(query, "IN") }.getOrDefault(emptyList())
-        if (usResults.isEmpty() && inResults.isEmpty()) {
-            // Re-throw if both failed via direct call to surface network error cleanly
-            return queryItunesMovies(query, "US")
+        val usRaw = runCatching { queryItunesRawMovies(query, "US") }.getOrNull()
+        val inRaw = if (usRaw == null || usRaw.size < 10) {
+            runCatching { queryItunesRawMovies(query, "IN") }.getOrNull()
+        } else {
+            null
         }
+        if (usRaw == null && inRaw == null) {
+            // Surface network error cleanly if both store lookups failed
+            queryItunesRawMovies(query, "US")
+        }
+
+        val aniListMovies = aniListDeferred.await()
+        val combined = (usRaw.orEmpty() + inRaw.orEmpty())
         val seenKeys = HashSet<String>()
-        val merged = ArrayList<PosterSearchResult>(usResults.size + inResults.size)
-        (usResults + inResults).forEach { item ->
-            val key = "${item.title.lowercase()}_${item.subtitle}"
-            if (seenKeys.add(key)) {
-                merged.add(item)
+        val results = ArrayList<PosterSearchResult>(combined.size)
+
+        for (candidate in combined) {
+            if (!isAllowedMovieItem(
+                    kind = candidate.kind,
+                    primaryGenreName = candidate.primaryGenre,
+                    artistName = candidate.artistName,
+                    title = candidate.title,
+                    releaseYear = candidate.yearInt,
+                    description = candidate.description,
+                    aniListAnimeMovies = aniListMovies
+                )
+            ) {
+                continue
             }
+
+            val key = "${normalizeTitle(candidate.title)}_${candidate.yearStr ?: ""}"
+            if (seenKeys.add(key)) {
+                val subtitle = if (candidate.yearStr != null) "Movie • ${candidate.yearStr}" else "Movie"
+                results.add(
+                    PosterSearchResult(
+                        id = "itunes_${candidate.trackId}",
+                        title = candidate.title,
+                        subtitle = subtitle,
+                        posterUrl = candidate.posterUrl,
+                        category = MediaCategory.MOVIE
+                    )
+                )
+            }
+            if (results.size >= 16) break
         }
-        return merged.take(16)
+        results
     }
 
-    private fun queryItunesMovies(query: String, country: String): List<PosterSearchResult> {
+    private data class RawItunesMovie(
+        val trackId: Long,
+        val title: String,
+        val artistName: String,
+        val kind: String,
+        val primaryGenre: String,
+        val description: String,
+        val yearStr: String?,
+        val yearInt: Int?,
+        val posterUrl: String
+    )
+
+    private fun queryItunesRawMovies(query: String, country: String): List<RawItunesMovie> {
         val encoded = URLEncoder.encode(query, "UTF-8")
-        val url = "https://itunes.apple.com/search?term=$encoded&country=$country&media=movie&entity=movie&limit=16"
+        val url = "https://itunes.apple.com/search?term=$encoded&country=$country&media=movie&entity=movie&limit=24"
         val responseText = httpGet(url)
         val root = JSONObject(responseText)
         val array = root.optJSONArray("results") ?: return emptyList()
 
-        val results = ArrayList<PosterSearchResult>(array.length())
+        val list = ArrayList<RawItunesMovie>(array.length())
         for (i in 0 until array.length()) {
             val item = array.optJSONObject(i) ?: continue
             val rawArtwork = item.optString("artworkUrl100").ifBlank { item.optString("artworkUrl60") }
@@ -208,20 +337,166 @@ class PosterSearchService {
             if (!posterUrl.startsWith("https://")) continue
 
             val title = item.optString("trackName").takeIf { it.isNotBlank() } ?: continue
-            val releaseYear = item.optString("releaseDate").takeIf { it.length >= 4 }?.substring(0, 4)
-            val subtitle = if (releaseYear != null) "Movie • $releaseYear" else "Movie"
+            val yearStr = item.optString("releaseDate").takeIf { it.length >= 4 }?.substring(0, 4)
 
-            results.add(
-                PosterSearchResult(
-                    id = "itunes_${item.optLong("trackId", i.toLong())}",
+            list.add(
+                RawItunesMovie(
+                    trackId = item.optLong("trackId", i.toLong()),
                     title = title,
-                    subtitle = subtitle,
-                    posterUrl = posterUrl,
-                    category = MediaCategory.MOVIE
+                    artistName = item.optString("artistName"),
+                    kind = item.optString("kind"),
+                    primaryGenre = item.optString("primaryGenreName"),
+                    description = item.optString("longDescription")
+                        .ifBlank { item.optString("shortDescription") },
+                    yearStr = yearStr,
+                    yearInt = yearStr?.toIntOrNull(),
+                    posterUrl = posterUrl
                 )
             )
         }
-        return results
+        return list
+    }
+
+    private fun fetchAniListTitleEntries(
+        query: String,
+        formats: List<String>
+    ): List<AniListTitleEntry> {
+        val formatLiteral = formats.joinToString(", ")
+        val graphqlQuery = """
+            query (${'$'}search: String) {
+              Page(page: 1, perPage: 12) {
+                media(
+                  search: ${'$'}search,
+                  type: ANIME,
+                  format_in: [$formatLiteral],
+                  sort: [SEARCH_MATCH, POPULARITY_DESC]
+                ) {
+                  seasonYear
+                  title {
+                    english
+                    romaji
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+
+        val payload = JSONObject().apply {
+            put("query", graphqlQuery)
+            put("variables", JSONObject().apply { put("search", query) })
+        }
+        val responseText = httpPostJson("https://graphql.anilist.co", payload.toString())
+        val mediaArray = JSONObject(responseText)
+            .optJSONObject("data")
+            ?.optJSONObject("Page")
+            ?.optJSONArray("media") ?: return emptyList()
+
+        val entries = ArrayList<AniListTitleEntry>(mediaArray.length())
+        for (i in 0 until mediaArray.length()) {
+            val item = mediaArray.optJSONObject(i) ?: continue
+            val titleObj = item.optJSONObject("title") ?: continue
+            val eng = titleObj.optString("english").takeIf { it.isNotBlank() && it != "null" }
+            val rom = titleObj.optString("romaji").takeIf { it.isNotBlank() && it != "null" }
+            entries.add(
+                AniListTitleEntry(
+                    englishNorm = eng?.let(::normalizeTitle)?.takeIf { it.isNotEmpty() },
+                    romajiNorm = rom?.let(::normalizeTitle)?.takeIf { it.isNotEmpty() },
+                    seasonYear = item.optInt("seasonYear", 0)
+                )
+            )
+        }
+        return entries
+    }
+
+    internal fun isAllowedSeriesShow(
+        type: String,
+        language: String,
+        genres: List<String>,
+        title: String,
+        premieredYear: Int?,
+        aniListAnimeSeries: List<AniListTitleEntry>
+    ): Boolean {
+        if (genres.any { it.equals("Anime", ignoreCase = true) }) return false
+        if (type.equals("Animation", ignoreCase = true) &&
+            language.equals("Japanese", ignoreCase = true)
+        ) {
+            return false
+        }
+        if (EXCLUDED_TV_TYPES.any { it.equals(type, ignoreCase = true) }) {
+            return false
+        }
+        if (type.equals("Animation", ignoreCase = true) && aniListAnimeSeries.isNotEmpty()) {
+            val normTitle = normalizeTitle(title)
+            val matchedAnime = aniListAnimeSeries.any { entry ->
+                val titleHit = titlesMatch(normTitle, entry.englishNorm) ||
+                    titlesMatch(normTitle, entry.romajiNorm)
+                val yearClose = entry.seasonYear <= 0 ||
+                    premieredYear == null ||
+                    abs(premieredYear - entry.seasonYear) <= 2
+                titleHit && yearClose
+            }
+            if (matchedAnime) return false
+        }
+        return true
+    }
+
+    internal fun isAllowedMovieItem(
+        kind: String,
+        primaryGenreName: String,
+        artistName: String,
+        title: String,
+        releaseYear: Int?,
+        description: String,
+        aniListAnimeMovies: List<AniListTitleEntry>
+    ): Boolean {
+        if (kind.isNotBlank() && !kind.equals("feature-movie", ignoreCase = true)) {
+            return false
+        }
+        if (primaryGenreName.equals("Anime", ignoreCase = true)) {
+            return false
+        }
+        val artistLower = artistName.lowercase()
+        if (ANIME_CREATOR_KEYWORDS.any { it in artistLower }) {
+            return false
+        }
+        val isAnimationLikeGenre = primaryGenreName.equals("Animation", ignoreCase = true) ||
+            primaryGenreName.equals("Kids & Family", ignoreCase = true) ||
+            primaryGenreName.equals("Foreign", ignoreCase = true) ||
+            primaryGenreName.equals("Action & Adventure", ignoreCase = true) ||
+            primaryGenreName.equals("Sci-Fi & Fantasy", ignoreCase = true) ||
+            primaryGenreName.equals("Drama", ignoreCase = true)
+
+        if (isAnimationLikeGenre && ANIME_WORD_REGEX.containsMatchIn(description)) {
+            return false
+        }
+        if (aniListAnimeMovies.isNotEmpty()) {
+            val normTitle = normalizeTitle(title)
+            val matchesAnimeMovie = aniListAnimeMovies.any { entry ->
+                val titleHit = titlesMatch(normTitle, entry.englishNorm) ||
+                    titlesMatch(normTitle, entry.romajiNorm)
+                if (!titleHit) return@any false
+                val yearClose = entry.seasonYear <= 0 ||
+                    releaseYear == null ||
+                    abs(releaseYear - entry.seasonYear) <= 2
+                yearClose || primaryGenreName.equals("Animation", ignoreCase = true) ||
+                    primaryGenreName.equals("Kids & Family", ignoreCase = true)
+            }
+            if (matchesAnimeMovie) return false
+        }
+        return true
+    }
+
+    private fun titlesMatch(a: String, b: String?): Boolean {
+        if (b.isNullOrBlank() || a.isBlank()) return false
+        if (a == b) return true
+        if (minOf(a.length, b.length) >= 6 && (a.startsWith(b) || b.startsWith(a))) {
+            return true
+        }
+        return false
+    }
+
+    private fun normalizeTitle(value: String): String {
+        return value.lowercase().replace(Regex("[^a-z0-9]"), "")
     }
 
     private fun httpGet(urlString: String): String {
@@ -274,5 +549,32 @@ class PosterSearchService {
 
     companion object {
         private const val USER_AGENT = "MYEXP-Android/1.0"
+        private val ANIME_WORD_REGEX = Regex("\\banime\\b", RegexOption.IGNORE_CASE)
+        private val EXCLUDED_TV_TYPES = setOf(
+            "News",
+            "Talk Show",
+            "Game Show",
+            "Sports",
+            "Award Show",
+            "Panel Show"
+        )
+        private val ANIME_CREATOR_KEYWORDS = listOf(
+            "hayao miyazaki",
+            "makoto shinkai",
+            "mamoru hosoda",
+            "hideaki anno",
+            "satoshi kon",
+            "katsuhiro otomo",
+            "studio ghibli",
+            "toei animation",
+            "ufotable",
+            "mappa",
+            "comix wave",
+            "kyoto animation",
+            "madhouse",
+            "wit studio",
+            "cloverworks",
+            "a-1 pictures"
+        )
     }
 }

@@ -263,4 +263,93 @@ class ExampleRobolectricTest {
         vm.closeSearch()
         assertFalse(vm.uiState.value.isSearchOpen)
     }
+
+    @Test
+    fun `series filter excludes anime shows and allows non-anime series`() {
+        val service = com.example.data.PosterSearchService()
+        val aniListSeries = listOf(
+            com.example.data.PosterSearchService.AniListTitleEntry(
+                englishNorm = "attackontitan",
+                romajiNorm = "shingekinokyojin",
+                seasonYear = 2013
+            )
+        )
+
+        assertFalse(
+            service.isAllowedSeriesShow(
+                type = "Animation",
+                language = "Japanese",
+                genres = listOf("Action", "Anime"),
+                title = "Naruto",
+                premieredYear = 2002,
+                aniListAnimeSeries = emptyList()
+            )
+        )
+        assertFalse(
+            service.isAllowedSeriesShow(
+                type = "Animation",
+                language = "English",
+                genres = listOf("Action", "Fantasy"),
+                title = "Attack on Titan",
+                premieredYear = 2013,
+                aniListAnimeSeries = aniListSeries
+            )
+        )
+        assertTrue(
+            service.isAllowedSeriesShow(
+                type = "Scripted",
+                language = "English",
+                genres = listOf("Drama", "Crime"),
+                title = "Breaking Bad",
+                premieredYear = 2008,
+                aniListAnimeSeries = aniListSeries
+            )
+        )
+    }
+
+    @Test
+    fun `movie filter excludes anime films and allows regular feature movies`() {
+        val service = com.example.data.PosterSearchService()
+        val aniListMovies = listOf(
+            com.example.data.PosterSearchService.AniListTitleEntry(
+                englishNorm = "yourname",
+                romajiNorm = "kiminonawa",
+                seasonYear = 2016
+            )
+        )
+
+        assertFalse(
+            service.isAllowedMovieItem(
+                kind = "feature-movie",
+                primaryGenreName = "Anime",
+                artistName = "Haruo Sotozaki",
+                title = "Demon Slayer Mugen Train",
+                releaseYear = 2020,
+                description = "Tanjiro boards the Mugen Train.",
+                aniListAnimeMovies = emptyList()
+            )
+        )
+        assertFalse(
+            service.isAllowedMovieItem(
+                kind = "feature-movie",
+                primaryGenreName = "Animation",
+                artistName = "Makoto Shinkai",
+                title = "Your Name.",
+                releaseYear = 2016,
+                description = "Two teenagers share a profound connection.",
+                aniListAnimeMovies = aniListMovies
+            )
+        )
+        assertTrue(
+            service.isAllowedMovieItem(
+                kind = "feature-movie",
+                primaryGenreName = "Sci-Fi & Fantasy",
+                artistName = "Christopher Nolan",
+                title = "Interstellar",
+                releaseYear = 2014,
+                description = "A team of explorers travel through a wormhole in space.",
+                aniListAnimeMovies = aniListMovies
+            )
+        )
+    }
 }
