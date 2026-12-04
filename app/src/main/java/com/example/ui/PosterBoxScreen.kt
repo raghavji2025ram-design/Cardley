@@ -15,15 +15,14 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,17 +48,26 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -139,6 +147,11 @@ fun PosterBoxScreen(
         }
     }
 
+    val density = LocalDensity.current
+    val headerTouchMarginPx = with(density) { 12.dp.toPx() }
+    var rootOriginInWindow by remember { mutableStateOf(Offset.Zero) }
+    var headerBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+
     BackHandler(enabled = uiState.isCategoryMenuOpen && !uiState.isSettingsOpen) {
         viewModel.closeCategoryMenu()
     }
@@ -146,7 +159,37 @@ fun PosterBoxScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBackground),
+            .background(ObsidianBackground)
+            .onGloballyPositioned { coords ->
+                rootOriginInWindow = coords.positionInRoot()
+            }
+            .pointerInput(uiState.isCategoryMenuOpen, uiState.isSettingsOpen) {
+                if (uiState.isCategoryMenuOpen && !uiState.isSettingsOpen) {
+                    awaitPointerEventScope {
+                        while (currentEvent.changes.any { it.pressed }) {
+                            awaitPointerEvent(PointerEventPass.Initial)
+                        }
+                        while (true) {
+                            val down = awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial
+                            )
+                            val touchInRoot = down.position + rootOriginInWindow
+                            val safeBounds = if (headerBoundsInRoot.isEmpty) {
+                                Rect.Zero
+                            } else {
+                                headerBoundsInRoot.inflate(headerTouchMarginPx)
+                            }
+                            if (!safeBounds.isEmpty && !safeBounds.contains(touchInRoot)) {
+                                viewModel.closeCategoryMenu(fromOutsideTouch = true)
+                            }
+                            do {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                            } while (event.changes.any { it.pressed })
+                        }
+                    }
+                }
+            },
         contentAlignment = Alignment.Center
     ) {
         // Phone-sized centered container (max-width 440.dp)
@@ -165,6 +208,7 @@ fun PosterBoxScreen(
                     activeCategory = uiState.activeCategory,
                     isMenuOpen = uiState.isCategoryMenuOpen,
                     reducedMotion = reducedMotion,
+                    onHeaderBoundsChanged = { headerBoundsInRoot = it },
                     onToggleMenu = viewModel::toggleCategoryMenu,
                     onSelectCategory = viewModel::selectCategory
                 )
@@ -443,22 +487,30 @@ private fun PosterBoxHeader(
     activeCategory: MediaCategory,
     isMenuOpen: Boolean,
     reducedMotion: Boolean,
+    onHeaderBoundsChanged: (Rect) -> Unit,
     onToggleMenu: () -> Unit,
     onSelectCategory: (MediaCategory) -> Unit
 ) {
     val menuToggleCd = stringResource(R.string.cd_toggle_category_menu)
     val myExpBgColor by animateColorAsState(
-        targetValue = if (isMenuOpen) DeepGreen.copy(alpha = 0.55f) else GlassPanel,
+        targetValue = if (isMenuOpen) DeepGreen else AccentGreen,
         label = "my_exp_bg"
     )
+    val myExpTextColor by animateColorAsState(
+        targetValue = if (isMenuOpen) CrispText else ObsidianBackground,
+        label = "my_exp_text"
+    )
     val myExpBorderColor by animateColorAsState(
-        targetValue = if (isMenuOpen) AccentGreen.copy(alpha = 0.78f) else AccentGreen.copy(alpha = 0.35f),
+        targetValue = AccentGreen,
         label = "my_exp_border"
     )
 
     Row(
         modifier = Modifier
-            .fillMaxWidth(),
+            .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                onHeaderBoundsChanged(coords.boundsInRoot())
+            },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -476,52 +528,56 @@ private fun PosterBoxHeader(
                     .height(38.dp)
                     .clip(CircleShape)
                     .background(myExpBgColor)
-                    .border(1.dp, myExpBorderColor, CircleShape)
+                    .border(1.2.dp, myExpBorderColor, CircleShape)
                     .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = stringResource(R.string.app_name),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = CrispText,
+                    color = myExpTextColor,
                     maxLines = 1,
                     softWrap = false
                 )
             }
         }
 
-        AnimatedVisibility(
-            visible = isMenuOpen,
+        Box(
             modifier = Modifier.weight(1f),
-            enter = if (reducedMotion) fadeIn() else (expandHorizontally(expandFrom = Alignment.Start) + fadeIn()),
-            exit = if (reducedMotion) fadeOut() else (shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut())
+            contentAlignment = Alignment.CenterStart
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isMenuOpen,
+                enter = if (reducedMotion) fadeIn(snap()) else fadeIn(tween(160)),
+                exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(140))
             ) {
-                CategoryOptionButton(
-                    label = stringResource(R.string.category_anime),
-                    isSelected = activeCategory == MediaCategory.ANIME,
-                    testTag = "category_button_anime",
-                    modifier = Modifier.weight(1f),
-                    onClick = { onSelectCategory(MediaCategory.ANIME) }
-                )
-                CategoryOptionButton(
-                    label = stringResource(R.string.category_series),
-                    isSelected = activeCategory == MediaCategory.SERIES,
-                    testTag = "category_button_series",
-                    modifier = Modifier.weight(1f),
-                    onClick = { onSelectCategory(MediaCategory.SERIES) }
-                )
-                CategoryOptionButton(
-                    label = stringResource(R.string.category_movie),
-                    isSelected = activeCategory == MediaCategory.MOVIE,
-                    testTag = "category_button_movie",
-                    modifier = Modifier.weight(1f),
-                    onClick = { onSelectCategory(MediaCategory.MOVIE) }
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CategoryOptionButton(
+                        label = stringResource(R.string.category_anime),
+                        isSelected = activeCategory == MediaCategory.ANIME,
+                        testTag = "category_button_anime",
+                        modifier = Modifier.weight(1f),
+                        onClick = { onSelectCategory(MediaCategory.ANIME) }
+                    )
+                    CategoryOptionButton(
+                        label = stringResource(R.string.category_series),
+                        isSelected = activeCategory == MediaCategory.SERIES,
+                        testTag = "category_button_series",
+                        modifier = Modifier.weight(1f),
+                        onClick = { onSelectCategory(MediaCategory.SERIES) }
+                    )
+                    CategoryOptionButton(
+                        label = stringResource(R.string.category_movie),
+                        isSelected = activeCategory == MediaCategory.MOVIE,
+                        testTag = "category_button_movie",
+                        modifier = Modifier.weight(1f),
+                        onClick = { onSelectCategory(MediaCategory.MOVIE) }
+                    )
+                }
             }
         }
     }
@@ -536,7 +592,7 @@ private fun CategoryOptionButton(
     onClick: () -> Unit
 ) {
     val containerColor by animateColorAsState(
-        targetValue = if (isSelected) AccentGreen else GlassPanel,
+        targetValue = if (isSelected) AccentGreen else DeepGreen.copy(alpha = 0.45f),
         label = "cat_bg_$testTag"
     )
     val textColor by animateColorAsState(
@@ -544,7 +600,7 @@ private fun CategoryOptionButton(
         label = "cat_text_$testTag"
     )
     val borderColor by animateColorAsState(
-        targetValue = if (isSelected) AccentGreen else AccentGreen.copy(alpha = 0.28f),
+        targetValue = if (isSelected) AccentGreen else AccentGreen.copy(alpha = 0.5f),
         label = "cat_border_$testTag"
     )
 

@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Application
 import android.net.Uri
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
@@ -69,11 +70,22 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private var lastCategoryMenuOpenUptimeMs: Long = -1000L
+
     fun toggleCategoryMenu() {
-        _uiState.update { it.copy(isCategoryMenuOpen = !it.isCategoryMenuOpen) }
+        _uiState.update { state ->
+            val opening = !state.isCategoryMenuOpen
+            if (opening) {
+                lastCategoryMenuOpenUptimeMs = SystemClock.uptimeMillis()
+            }
+            state.copy(isCategoryMenuOpen = opening)
+        }
     }
 
-    fun closeCategoryMenu() {
+    fun closeCategoryMenu(fromOutsideTouch: Boolean = false) {
+        if (fromOutsideTouch && SystemClock.uptimeMillis() - lastCategoryMenuOpenUptimeMs < 300L) {
+            return
+        }
         _uiState.update { it.copy(isCategoryMenuOpen = false) }
     }
 
