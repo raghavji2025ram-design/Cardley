@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -37,10 +38,9 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
 import com.example.model.PosterCard
-import com.example.ui.theme.AccentGreen
 import com.example.ui.theme.CrispText
-import com.example.ui.theme.DeepGreen
 import com.example.ui.theme.GlassPanel
+import com.example.ui.theme.LocalSectionTheme
 import com.example.ui.theme.ObsidianBackground
 import java.io.File
 
@@ -51,7 +51,7 @@ private val CardShape = RoundedCornerShape(18.dp)
  * 2:3 flippable 3D poster card with distinct Front and Back faces.
  * - Shows uploaded face photo (object-fit cover) if present.
  * - Falls back to [defaultBackgroundResId] if provided.
- * - Otherwise renders the dark glass card with top-edge radial green & soft white light-leak.
+ * - Otherwise renders the dark glass card with top-edge section glow & soft white light-leak.
  */
 @Composable
 fun FlipCard(
@@ -67,6 +67,11 @@ fun FlipCard(
     frontOverlay: @Composable BoxScope.() -> Unit = {}
 ) {
     val density = LocalDensity.current.density
+    val sectionTheme = LocalSectionTheme.current
+    val glowPrimaryState = rememberUpdatedState(sectionTheme.glowPrimary)
+    val glowSecondaryState = rememberUpdatedState(sectionTheme.glowSecondary)
+    val glowAlphaState = rememberUpdatedState(sectionTheme.glowPrimaryAlpha)
+    val isCenterState = rememberUpdatedState(isCenter)
 
     val rotationYState = animateFloatAsState(
         targetValue = if (isFlipped) 180f else 0f,
@@ -79,26 +84,30 @@ fun FlipCard(
     )
 
     val showingBack by remember { derivedStateOf { rotationYState.value > 90f } }
-    val borderAlpha = if (isCenter) 0.82f else 0.42f
+    val borderAlpha = if (isCenter) {
+        sectionTheme.cardOutlineCenterAlpha
+    } else {
+        sectionTheme.cardOutlineSideAlpha
+    }
 
     Box(
         modifier = modifier
             .size(width = cardWidth, height = cardHeight)
-            // Soft outer green aura cached across frames without heavy blur shadows
+            // Soft outer section-matched aura cached across frames without heavy blur shadows
             .drawWithCache {
                 val centerOffset = Offset(size.width * 0.5f, size.height * 0.5f)
                 val auraRadius = size.maxDimension * 0.72f
                 val auraBrush = Brush.radialGradient(
                     colors = listOf(
-                        AccentGreen.copy(alpha = 0.22f),
-                        DeepGreen.copy(alpha = 0.08f),
+                        glowPrimaryState.value.copy(alpha = glowAlphaState.value),
+                        glowSecondaryState.value.copy(alpha = 0.10f),
                         Color.Transparent
                     ),
                     center = centerOffset,
                     radius = auraRadius
                 )
                 onDrawBehind {
-                    if (isCenter) {
+                    if (isCenterState.value) {
                         drawCircle(
                             brush = auraBrush,
                             radius = auraRadius,
@@ -112,10 +121,10 @@ fun FlipCard(
                 cameraDistance = 12f * density
             }
             .clip(CardShape)
-            .background(ObsidianBackground)
+            .background(sectionTheme.panelBg)
             .border(
-                width = if (isCenter) 1.4.dp else 1.dp,
-                color = AccentGreen.copy(alpha = borderAlpha),
+                width = if (isCenter) 1.6.dp else 1.2.dp,
+                color = sectionTheme.cardOutline.copy(alpha = borderAlpha),
                 shape = CardShape
             )
             .clickable(
@@ -157,6 +166,7 @@ private fun PosterCardFace(
     defaultBackgroundResId: Int?,
     contentDescription: String
 ) {
+    val sectionTheme = LocalSectionTheme.current
     if (faceImagePath != null) {
         val context = LocalContext.current
         val request = remember(faceImagePath, context) {
@@ -179,21 +189,21 @@ private fun PosterCardFace(
             modifier = Modifier.fillMaxSize()
         )
     } else {
-        // Fallback glass card with top-edge light leak
+        // Fallback glass card with top-edge section light leak
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        GlassPanel,
-                        ObsidianBackground
+                        sectionTheme.panelBg,
+                        sectionTheme.screenBg
                     )
                 )
             )
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        AccentGreen.copy(alpha = 0.36f),
-                        DeepGreen.copy(alpha = 0.14f),
+                        sectionTheme.glowPrimary.copy(alpha = 0.36f),
+                        sectionTheme.glowSecondary.copy(alpha = 0.14f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.5f, size.height * 0.02f),

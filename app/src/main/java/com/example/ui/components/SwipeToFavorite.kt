@@ -49,9 +49,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.ui.theme.AccentGreen
 import com.example.ui.theme.CrispText
 import com.example.ui.theme.GlassPanel
+import com.example.ui.theme.LocalSectionTheme
 import com.example.ui.theme.MutedGrey
 import com.example.ui.theme.ObsidianBackground
 import kotlinx.coroutines.launch
@@ -94,13 +94,18 @@ fun SwipeToFavorite(
         animKnobOffsetPx.snapTo(0f)
     }
 
+    val sectionTheme = LocalSectionTheme.current
     val pillBgColor by animateColorAsState(
-        targetValue = if (isCompleted) AccentGreen else Color.Transparent,
+        targetValue = if (isCompleted) sectionTheme.accentFill else Color.Transparent,
         animationSpec = if (reducedMotion) snap() else tween(220),
         label = "pill_bg"
     )
 
-    val borderColor = if (isCompleted) AccentGreen else MutedGrey.copy(alpha = 0.45f)
+    val borderColor = if (isCompleted) {
+        sectionTheme.accentTint
+    } else {
+        MutedGrey.copy(alpha = 0.45f)
+    }
 
     val pillBrush = remember {
         Brush.horizontalGradient(
@@ -232,7 +237,7 @@ fun SwipeToFavorite(
                     fontSize = labelFontSize,
                     fontWeight = FontWeight.Bold
                 ),
-                color = if (isCompleted) ObsidianBackground else CrispText.copy(alpha = 0.92f),
+                color = if (isCompleted) sectionTheme.onAccentFill else CrispText.copy(alpha = 0.92f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
@@ -256,7 +261,7 @@ fun SwipeToFavorite(
                         }
                     }
                     .clip(CircleShape)
-                    .background(if (isCompleted) ObsidianBackground else CrispText),
+                    .background(if (isCompleted) sectionTheme.onAccentFill else CrispText),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -266,7 +271,7 @@ fun SwipeToFavorite(
                         Icons.AutoMirrored.Rounded.ArrowForward
                     },
                     contentDescription = null,
-                    tint = if (isCompleted) AccentGreen else ObsidianBackground,
+                    tint = if (isCompleted) sectionTheme.onAccentCircleIcon else ObsidianBackground,
                     modifier = Modifier.fillMaxSize(0.58f)
                 )
             }

@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.app.Activity
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -51,9 +52,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +74,7 @@ import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -81,6 +85,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
@@ -91,12 +96,10 @@ import com.example.ui.components.CarouselStyle
 import com.example.ui.components.PosterSearchSheet
 import com.example.ui.components.SettingsSheet
 import com.example.ui.components.SwipeToFavorite
-import com.example.ui.theme.AccentGreen
 import com.example.ui.theme.CrispText
-import com.example.ui.theme.DeepGreen
-import com.example.ui.theme.GlassPanel
-import com.example.ui.theme.MutedGrey
+import com.example.ui.theme.LocalSectionTheme
 import com.example.ui.theme.ObsidianBackground
+import com.example.ui.theme.PosterBoxTheme
 import com.example.ui.theme.SilkLime
 import com.example.ui.theme.SilkPurple
 import java.text.SimpleDateFormat
@@ -160,10 +163,27 @@ fun PosterBoxScreen(
         viewModel.closeCategoryMenu()
     }
 
+    PosterBoxTheme(
+        activeCategory = uiState.activeCategory,
+        themeMode = uiState.settings.themeMode,
+        reducedMotion = reducedMotion
+    ) {
+    val sectionTheme = LocalSectionTheme.current
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window
+            if (window != null) {
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = sectionTheme.isLight
+                controller.isAppearanceLightNavigationBars = sectionTheme.isLight
+            }
+        }
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBackground)
+            .background(sectionTheme.screenBg)
             .pointerInput(uiState.isCategoryMenuOpen, uiState.isSettingsOpen, uiState.isSearchOpen) {
                 if (uiState.isCategoryMenuOpen && !uiState.isSettingsOpen && !uiState.isSearchOpen) {
                     awaitPointerEventScope {
@@ -226,7 +246,7 @@ fun PosterBoxScreen(
                     Text(
                         text = stringResource(R.string.section_favorites),
                         style = MaterialTheme.typography.titleMedium,
-                        color = CrispText
+                        color = sectionTheme.primaryText
                     )
 
                     if (centerFavorite != null && !centerFavorite.isPlaceholder) {
@@ -244,8 +264,8 @@ fun PosterBoxScreen(
                                 modifier = Modifier
                                     .height(30.dp)
                                     .clip(CircleShape)
-                                    .background(GlassPanel)
-                                    .border(1.dp, AccentGreen.copy(alpha = 0.35f), CircleShape)
+                                    .background(sectionTheme.panelBg)
+                                    .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.42f), CircleShape)
                                     .padding(horizontal = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -253,7 +273,7 @@ fun PosterBoxScreen(
                                 Icon(
                                     painter = painterResource(R.drawable.ic_delete_outline),
                                     contentDescription = null,
-                                    tint = AccentGreen,
+                                    tint = sectionTheme.accentTint,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
@@ -261,7 +281,7 @@ fun PosterBoxScreen(
                                         if (isHinglish) R.string.action_remove_bg_hi else R.string.action_remove_bg
                                     ),
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = CrispText
+                                    color = sectionTheme.primaryText
                                 )
                             }
                         }
@@ -284,7 +304,10 @@ fun PosterBoxScreen(
                             )
                         )
                     } else {
-                        // Cached soft green glow circle behind center card
+                        // Cached soft section-themed glow circle behind center card
+                        val favGlowPrimaryState = rememberUpdatedState(sectionTheme.glowPrimary)
+                        val favGlowSecondaryState = rememberUpdatedState(sectionTheme.glowSecondary)
+                        val favGlowAlphaState = rememberUpdatedState(sectionTheme.glowPrimaryAlpha)
                         Spacer(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -293,8 +316,8 @@ fun PosterBoxScreen(
                                     val glowRadius = size.minDimension * 0.56f
                                     val glowBrush = Brush.radialGradient(
                                         colors = listOf(
-                                            AccentGreen.copy(alpha = 0.24f),
-                                            DeepGreen.copy(alpha = 0.14f),
+                                            favGlowPrimaryState.value.copy(alpha = favGlowAlphaState.value),
+                                            favGlowSecondaryState.value.copy(alpha = 0.14f),
                                             Color.Transparent
                                         ),
                                         center = centerOffset,
@@ -310,6 +333,12 @@ fun PosterBoxScreen(
                                 }
                         )
 
+                        val favoritesDefaultBgResId = when (uiState.activeCategory) {
+                            MediaCategory.ANIME -> R.drawable.favorite_card_default_bg
+                            MediaCategory.SERIES -> R.drawable.series_favorite_card_default_bg
+                            MediaCategory.MOVIE -> R.drawable.movie_favorite_card_default_bg
+                        }
+
                         Carousel(
                             cards = uiState.favorites,
                             centerIndex = uiState.favoritesCenterIndex,
@@ -317,7 +346,7 @@ fun PosterBoxScreen(
                             style = CarouselStyle.FANNED,
                             heightFraction = 0.80f,
                             enableSideBlur = uiState.settings.sideCardsBlur,
-                            defaultBackgroundResId = R.drawable.favorite_card_default_bg,
+                            defaultBackgroundResId = favoritesDefaultBgResId,
                             reducedMotion = reducedMotion,
                             testTagPrefix = "favorites",
                             onSelectIndex = { viewModel.selectFavoritesIndex(it) },
@@ -365,7 +394,7 @@ fun PosterBoxScreen(
                     Text(
                         text = stringResource(R.string.section_watching),
                         style = MaterialTheme.typography.titleMedium,
-                        color = CrispText
+                        color = sectionTheme.primaryText
                     )
                 }
 
@@ -397,6 +426,12 @@ fun PosterBoxScreen(
                             if (isHinglish) R.string.swipe_favorite_done_hi else R.string.swipe_favorite_done
                         )
 
+                        val watchingDefaultBgResId = when (uiState.activeCategory) {
+                            MediaCategory.ANIME -> R.drawable.watching_card_default_bg
+                            MediaCategory.SERIES -> R.drawable.series_watching_card_default_bg
+                            MediaCategory.MOVIE -> R.drawable.movie_watching_card_default_bg
+                        }
+
                         Carousel(
                             cards = uiState.watching,
                             centerIndex = uiState.watchingCenterIndex,
@@ -404,7 +439,7 @@ fun PosterBoxScreen(
                             style = CarouselStyle.STANDARD,
                             heightFraction = uiState.settings.watchingCardSize.heightFraction,
                             enableSideBlur = uiState.settings.sideCardsBlur,
-                            defaultBackgroundResId = R.drawable.watching_card_default_bg,
+                            defaultBackgroundResId = watchingDefaultBgResId,
                             reducedMotion = reducedMotion,
                             testTagPrefix = "watching",
                             onSelectIndex = { viewModel.selectWatchingIndex(it) },
@@ -455,6 +490,7 @@ fun PosterBoxScreen(
             isOpen = uiState.isSettingsOpen,
             settings = uiState.settings,
             onDismiss = viewModel::closeSettings,
+            onThemeModeChange = viewModel::setThemeMode,
             onLanguageChange = viewModel::setLanguage,
             onAutoRotateChange = viewModel::setAutoRotate,
             onRotationSpeedChange = viewModel::setRotationSpeed,
@@ -492,6 +528,7 @@ fun PosterBoxScreen(
                 )
             }
         )
+    }
     }
 }
 
@@ -645,17 +682,27 @@ private fun CategoryOptionButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val sectionTheme = LocalSectionTheme.current
     val optionInteractionSource = remember { MutableInteractionSource() }
     val containerColor by animateColorAsState(
-        targetValue = if (isSelected) AccentGreen else DeepGreen.copy(alpha = 0.45f),
+        targetValue = if (isSelected) {
+            sectionTheme.accentFill
+        } else {
+            if (sectionTheme.isLight) sectionTheme.deepContainer
+            else sectionTheme.deepContainer.copy(alpha = 0.50f)
+        },
         label = "cat_bg_$testTag"
     )
     val textColor by animateColorAsState(
-        targetValue = if (isSelected) ObsidianBackground else CrispText,
+        targetValue = if (isSelected) sectionTheme.onAccentFill else sectionTheme.onDeepContainer,
         label = "cat_text_$testTag"
     )
     val borderColor by animateColorAsState(
-        targetValue = if (isSelected) AccentGreen else AccentGreen.copy(alpha = 0.5f),
+        targetValue = if (isSelected) {
+            if (sectionTheme.accentFillBorder.alpha > 0f) sectionTheme.accentFillBorder else sectionTheme.accentFill
+        } else {
+            sectionTheme.accentTint.copy(alpha = 0.45f)
+        },
         label = "cat_border_$testTag"
     )
 
@@ -701,6 +748,7 @@ private fun FavoritesDotsIndicator(
     reducedMotion: Boolean,
     onDotClick: (Int) -> Unit
 ) {
+    val sectionTheme = LocalSectionTheme.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.Center,
@@ -714,7 +762,7 @@ private fun FavoritesDotsIndicator(
                 label = "dot_width"
             )
             val dotColor by animateColorAsState(
-                targetValue = if (isActive) AccentGreen else MutedGrey.copy(alpha = 0.45f),
+                targetValue = if (isActive) sectionTheme.accentTint else sectionTheme.secondaryText.copy(alpha = 0.35f),
                 animationSpec = if (reducedMotion) snap() else tween(260),
                 label = "dot_color"
             )
@@ -736,6 +784,12 @@ private fun FavoritesDotsIndicator(
 private fun WatchingConicGlow(
     animateRotation: Boolean
 ) {
+    val sectionTheme = LocalSectionTheme.current
+    val glowPrimaryState = rememberUpdatedState(sectionTheme.glowPrimary)
+    val glowSecondaryState = rememberUpdatedState(sectionTheme.glowSecondary)
+    val glowAlphaState = rememberUpdatedState(sectionTheme.glowPrimaryAlpha)
+    val screenBgState = rememberUpdatedState(sectionTheme.screenBg)
+
     val angleState = if (animateRotation) {
         val transition = rememberInfiniteTransition(label = "conic_glow")
         transition.animateFloat(
@@ -760,22 +814,26 @@ private fun WatchingConicGlow(
             .drawWithCache {
                 val centerOffset = Offset(size.width * 0.5f, size.height * 0.5f)
                 val glowRadius = size.minDimension * 0.54f
+                val primaryGlow = glowPrimaryState.value
+                val secondaryGlow = glowSecondaryState.value
+                val primaryAlpha = glowAlphaState.value
+                val bgColor = screenBgState.value
                 val sweepBrush = Brush.sweepGradient(
                     colors = listOf(
-                        AccentGreen.copy(alpha = 0.28f),
-                        DeepGreen.copy(alpha = 0.12f),
-                        ObsidianBackground.copy(alpha = 0.1f),
-                        AccentGreen.copy(alpha = 0.22f),
-                        DeepGreen.copy(alpha = 0.16f),
-                        AccentGreen.copy(alpha = 0.28f)
+                        primaryGlow.copy(alpha = primaryAlpha + 0.04f),
+                        secondaryGlow.copy(alpha = 0.14f),
+                        bgColor.copy(alpha = 0.1f),
+                        primaryGlow.copy(alpha = primaryAlpha),
+                        secondaryGlow.copy(alpha = 0.18f),
+                        primaryGlow.copy(alpha = primaryAlpha + 0.04f)
                     ),
                     center = centerOffset
                 )
                 val radialFadeBrush = Brush.radialGradient(
                     colors = listOf(
                         Color.Transparent,
-                        ObsidianBackground.copy(alpha = 0.65f),
-                        ObsidianBackground
+                        bgColor.copy(alpha = 0.65f),
+                        bgColor
                     ),
                     center = centerOffset,
                     radius = glowRadius
@@ -798,13 +856,14 @@ private fun WatchingConicGlow(
 
 @Composable
 private fun FavoritesEmptyState(message: String) {
+    val sectionTheme = LocalSectionTheme.current
     Column(
         modifier = Modifier
             .padding(horizontal = 24.dp)
             .widthIn(min = 210.dp, max = 270.dp)
             .clip(EmptyStateShape)
-            .background(GlassPanel.copy(alpha = 0.8f))
-            .border(1.dp, AccentGreen.copy(alpha = 0.28f), EmptyStateShape)
+            .background(sectionTheme.panelBg.copy(alpha = 0.92f))
+            .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.28f), EmptyStateShape)
             .padding(horizontal = 20.dp, vertical = 20.dp)
             .testTag("favorites_empty_state"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -813,13 +872,13 @@ private fun FavoritesEmptyState(message: String) {
         Icon(
             imageVector = Icons.Rounded.Star,
             contentDescription = null,
-            tint = AccentGreen,
+            tint = sectionTheme.accentTint,
             modifier = Modifier.size(32.dp)
         )
         Text(
             text = message,
             style = MaterialTheme.typography.bodyMedium,
-            color = CrispText,
+            color = sectionTheme.primaryText,
             textAlign = TextAlign.Center
         )
     }
@@ -827,13 +886,14 @@ private fun FavoritesEmptyState(message: String) {
 
 @Composable
 private fun WatchingEmptyState(message: String) {
+    val sectionTheme = LocalSectionTheme.current
     Column(
         modifier = Modifier
             .padding(horizontal = 24.dp)
             .widthIn(min = 210.dp, max = 270.dp)
             .clip(EmptyStateShape)
-            .background(GlassPanel.copy(alpha = 0.8f))
-            .border(1.dp, AccentGreen.copy(alpha = 0.28f), EmptyStateShape)
+            .background(sectionTheme.panelBg.copy(alpha = 0.92f))
+            .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.28f), EmptyStateShape)
             .padding(horizontal = 20.dp, vertical = 20.dp)
             .testTag("watching_empty_state"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -842,13 +902,13 @@ private fun WatchingEmptyState(message: String) {
         Icon(
             painter = painterResource(R.drawable.ic_local_movies),
             contentDescription = null,
-            tint = AccentGreen,
+            tint = sectionTheme.accentTint,
             modifier = Modifier.size(32.dp)
         )
         Text(
             text = message,
             style = MaterialTheme.typography.bodyMedium,
-            color = CrispText,
+            color = sectionTheme.primaryText,
             textAlign = TextAlign.Center
         )
     }
@@ -860,12 +920,13 @@ private fun BottomPillBar(
     onPlusSearchClick: () -> Unit,
     onSettingsClick: () -> Unit
 ) {
+    val sectionTheme = LocalSectionTheme.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(CircleShape)
-            .background(GlassPanel)
-            .border(1.dp, MutedGrey.copy(alpha = 0.22f), CircleShape)
+            .background(sectionTheme.panelBg)
+            .border(1.dp, sectionTheme.subtleBorder, CircleShape)
             .padding(horizontal = 6.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -885,26 +946,33 @@ private fun BottomPillBar(
             Icon(
                 painter = painterResource(R.drawable.ic_delete_outline),
                 contentDescription = null,
-                tint = CrispText,
+                tint = sectionTheme.primaryText,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(5.dp))
             Text(
                 text = stringResource(R.string.action_remove),
                 style = MaterialTheme.typography.labelLarge,
-                color = CrispText,
+                color = sectionTheme.primaryText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
 
-        // Middle "+" button (solid AccentGreen pill opening Search)
+        // Middle "+" button (themed accent pill opening Search)
         Box(
             modifier = Modifier
                 .weight(0.88f)
                 .height(48.dp)
                 .clip(CircleShape)
-                .background(AccentGreen)
+                .background(sectionTheme.accentFill)
+                .then(
+                    if (sectionTheme.accentFillBorder.alpha > 0f) {
+                        Modifier.border(1.2.dp, sectionTheme.accentFillBorder, CircleShape)
+                    } else {
+                        Modifier
+                    }
+                )
                 .clickable(onClick = onPlusSearchClick)
                 .testTag("bottom_add_search_button"),
             contentAlignment = Alignment.Center
@@ -912,7 +980,7 @@ private fun BottomPillBar(
             Icon(
                 imageVector = Icons.Rounded.Add,
                 contentDescription = stringResource(R.string.cd_open_search),
-                tint = ObsidianBackground,
+                tint = sectionTheme.onAccentFill,
                 modifier = Modifier.size(28.dp)
             )
         }
@@ -932,14 +1000,14 @@ private fun BottomPillBar(
             Icon(
                 imageVector = Icons.Rounded.Settings,
                 contentDescription = null,
-                tint = CrispText,
+                tint = sectionTheme.primaryText,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(5.dp))
             Text(
                 text = stringResource(R.string.action_settings),
                 style = MaterialTheme.typography.labelLarge,
-                color = CrispText,
+                color = sectionTheme.primaryText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -952,6 +1020,7 @@ private fun TopGreenToast(
     message: String?,
     modifier: Modifier = Modifier
 ) {
+    val sectionTheme = LocalSectionTheme.current
     AnimatedVisibility(
         visible = message != null,
         enter = slideInVertically { -it } + fadeIn(),
@@ -962,14 +1031,21 @@ private fun TopGreenToast(
             Box(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(AccentGreen)
+                    .background(sectionTheme.accentFill)
+                    .then(
+                        if (sectionTheme.accentFillBorder.alpha > 0f) {
+                            Modifier.border(1.dp, sectionTheme.accentFillBorder, CircleShape)
+                        } else {
+                            Modifier
+                        }
+                    )
                     .padding(horizontal = 18.dp, vertical = 10.dp)
                     .testTag("top_toast")
             ) {
                 Text(
                     text = message,
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = ObsidianBackground,
+                    color = sectionTheme.onAccentFill,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

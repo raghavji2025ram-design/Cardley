@@ -76,14 +76,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.model.AppLanguage
+import com.example.model.AppThemeMode
 import com.example.model.PosterSettings
 import com.example.model.RotationSpeed
 import com.example.model.WatchingCardSize
-import com.example.ui.theme.AccentGreen
-import com.example.ui.theme.CrispText
-import com.example.ui.theme.DeepGreen
-import com.example.ui.theme.GlassPanel
-import com.example.ui.theme.MutedGrey
+import com.example.ui.theme.LocalSectionTheme
 import com.example.ui.theme.ObsidianBackground
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -100,6 +97,7 @@ fun SettingsSheet(
     settings: PosterSettings,
     onDismiss: () -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
+    onThemeModeChange: (AppThemeMode) -> Unit = {},
     onAutoRotateChange: (Boolean) -> Unit,
     onRotationSpeedChange: (RotationSpeed) -> Unit,
     onSideCardsBlurChange: (Boolean) -> Unit,
@@ -113,6 +111,7 @@ fun SettingsSheet(
         onDismiss()
     }
 
+    val sectionTheme = LocalSectionTheme.current
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -127,7 +126,7 @@ fun SettingsSheet(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(ObsidianBackground.copy(alpha = 0.76f))
+                    .background(ObsidianBackground.copy(alpha = sectionTheme.backdropScrimAlpha))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -142,6 +141,8 @@ fun SettingsSheet(
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut()
         ) {
+            val sectionTheme = LocalSectionTheme.current
+            val topRimTintState = rememberUpdatedState(sectionTheme.accentTint)
             val density = LocalDensity.current
             val scope = rememberCoroutineScope()
             val scrollState = rememberScrollState()
@@ -238,7 +239,7 @@ fun SettingsSheet(
                         translationY = sheetOffsetY
                     }
                     .clip(SheetShape)
-                    .background(GlassPanel)
+                    .background(sectionTheme.panelBg)
                     .drawWithCache {
                         val cornerRadius = 28.dp.toPx().coerceAtMost(minOf(size.width, size.height) * 0.5f)
                         val strokePx = 1.dp.toPx()
@@ -269,8 +270,8 @@ fun SettingsSheet(
                             )
                         }
                         val topRimBrush = Brush.verticalGradient(
-                            0f to AccentGreen.copy(alpha = 0.35f),
-                            0.72f to AccentGreen.copy(alpha = 0.14f),
+                            0f to topRimTintState.value.copy(alpha = 0.35f),
+                            0.72f to topRimTintState.value.copy(alpha = 0.14f),
                             1f to Color.Transparent,
                             startY = 0f,
                             endY = cornerRadius
@@ -332,8 +333,8 @@ fun SettingsSheet(
                             .size(width = if (isHandleDragging) 52.dp else 44.dp, height = 5.dp)
                             .clip(CircleShape)
                             .background(
-                                if (isHandleDragging) AccentGreen.copy(alpha = 0.85f)
-                                else MutedGrey.copy(alpha = 0.55f)
+                                if (isHandleDragging) sectionTheme.accentTint.copy(alpha = 0.85f)
+                                else sectionTheme.secondaryText.copy(alpha = 0.45f)
                             )
                             .testTag("settings_drag_handle")
                     )
@@ -349,20 +350,20 @@ fun SettingsSheet(
                         Text(
                             text = stringResource(R.string.settings_title),
                             style = MaterialTheme.typography.headlineSmall,
-                            color = CrispText
+                            color = sectionTheme.primaryText
                         )
                         IconButton(
                             onClick = onDismiss,
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
-                                .background(ObsidianBackground.copy(alpha = 0.5f))
+                                .background(sectionTheme.surfaceElevated)
                                 .testTag("settings_close_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = stringResource(R.string.settings_close_cd),
-                                tint = CrispText
+                                tint = sectionTheme.primaryText
                             )
                         }
                     }
@@ -384,7 +385,7 @@ fun SettingsSheet(
                         if (isHinglish) R.string.settings_language_hi else R.string.settings_language
                     ),
                     style = MaterialTheme.typography.titleSmall,
-                    color = MutedGrey,
+                    color = sectionTheme.secondaryText,
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
                 SegmentedOptionRow(
@@ -397,12 +398,31 @@ fun SettingsSheet(
                     onSelect = onLanguageChange
                 )
 
+                // 2. Theme (Dark / White)
+                Text(
+                    text = stringResource(
+                        if (isHinglish) R.string.settings_theme_hi else R.string.settings_theme
+                    ),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = sectionTheme.secondaryText,
+                    modifier = Modifier.padding(top = 12.dp, bottom = 8.dp)
+                )
+                SegmentedOptionRow(
+                    options = listOf(
+                        AppThemeMode.DARK to stringResource(R.string.theme_dark),
+                        AppThemeMode.LIGHT to stringResource(R.string.theme_white)
+                    ),
+                    selected = settings.themeMode,
+                    testTagPrefix = "theme_mode",
+                    onSelect = onThemeModeChange
+                )
+
                 HorizontalDivider(
-                    color = MutedGrey.copy(alpha = 0.2f),
+                    color = sectionTheme.secondaryText.copy(alpha = 0.2f),
                     modifier = Modifier.padding(vertical = 14.dp)
                 )
 
-                // 2. Favorites auto-rotate
+                // 3. Favorites auto-rotate
                 SettingsSwitchRow(
                     label = stringResource(R.string.settings_auto_rotate),
                     checked = settings.favoritesAutoRotate,
@@ -410,11 +430,11 @@ fun SettingsSheet(
                     onCheckedChange = onAutoRotateChange
                 )
 
-                // 3. Rotation speed
+                // 4. Rotation speed
                 Text(
                     text = stringResource(R.string.settings_rotation_speed),
                     style = MaterialTheme.typography.titleSmall,
-                    color = MutedGrey,
+                    color = sectionTheme.secondaryText,
                     modifier = Modifier.padding(top = 10.dp, bottom = 8.dp)
                 )
                 SegmentedOptionRow(
@@ -429,11 +449,11 @@ fun SettingsSheet(
                 )
 
                 HorizontalDivider(
-                    color = MutedGrey.copy(alpha = 0.2f),
+                    color = sectionTheme.secondaryText.copy(alpha = 0.2f),
                     modifier = Modifier.padding(vertical = 14.dp)
                 )
 
-                // 4. Side cards blur
+                // 5. Side cards blur
                 SettingsSwitchRow(
                     label = stringResource(R.string.settings_side_blur),
                     checked = settings.sideCardsBlur,
@@ -441,7 +461,7 @@ fun SettingsSheet(
                     onCheckedChange = onSideCardsBlurChange
                 )
 
-                // 5. Background glow rotation
+                // 6. Background glow rotation
                 SettingsSwitchRow(
                     label = stringResource(R.string.settings_glow_rotation),
                     checked = settings.glowRotation,
@@ -449,7 +469,7 @@ fun SettingsSheet(
                     onCheckedChange = onGlowRotationChange
                 )
 
-                // 6. Card sound effects
+                // 7. Card sound effects
                 val isHinglishForSound = settings.language == AppLanguage.HINGLISH
                 SettingsSwitchRow(
                     label = stringResource(
@@ -460,11 +480,11 @@ fun SettingsSheet(
                     onCheckedChange = onSoundEffectsChange
                 )
 
-                // 7. Watching card size
+                // 8. Watching card size
                 Text(
                     text = stringResource(R.string.settings_watching_size),
                     style = MaterialTheme.typography.titleSmall,
-                    color = MutedGrey,
+                    color = sectionTheme.secondaryText,
                     modifier = Modifier.padding(top = 10.dp, bottom = 8.dp)
                 )
                 SegmentedOptionRow(
@@ -479,7 +499,7 @@ fun SettingsSheet(
                 )
 
                 HorizontalDivider(
-                    color = MutedGrey.copy(alpha = 0.2f),
+                    color = sectionTheme.secondaryText.copy(alpha = 0.2f),
                     modifier = Modifier.padding(vertical = 14.dp)
                 )
 
@@ -504,6 +524,7 @@ private fun SettingsSwitchRow(
     testTag: String,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val sectionTheme = LocalSectionTheme.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -514,7 +535,7 @@ private fun SettingsSwitchRow(
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
-            color = CrispText,
+            color = sectionTheme.primaryText,
             modifier = Modifier.weight(1f)
         )
         Switch(
@@ -522,11 +543,12 @@ private fun SettingsSwitchRow(
             onCheckedChange = onCheckedChange,
             modifier = Modifier.testTag(testTag),
             colors = SwitchDefaults.colors(
-                checkedThumbColor = ObsidianBackground,
-                checkedTrackColor = AccentGreen,
-                uncheckedThumbColor = MutedGrey,
-                uncheckedTrackColor = ObsidianBackground,
-                uncheckedBorderColor = MutedGrey.copy(alpha = 0.5f)
+                checkedThumbColor = sectionTheme.switchCheckedThumb,
+                checkedTrackColor = sectionTheme.switchCheckedTrack,
+                checkedBorderColor = sectionTheme.switchCheckedBorder,
+                uncheckedThumbColor = sectionTheme.secondaryText,
+                uncheckedTrackColor = sectionTheme.switchUncheckedTrack,
+                uncheckedBorderColor = sectionTheme.secondaryText.copy(alpha = 0.45f)
             )
         )
     }
@@ -539,11 +561,12 @@ private fun <T> SegmentedOptionRow(
     testTagPrefix: String,
     onSelect: (T) -> Unit
 ) {
+    val sectionTheme = LocalSectionTheme.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(ObsidianBackground)
+            .background(sectionTheme.segmentedTrack)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -554,7 +577,18 @@ private fun <T> SegmentedOptionRow(
                     .weight(1f)
                     .height(40.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (isSelected) AccentGreen else Color.Transparent)
+                    .background(if (isSelected) sectionTheme.accentFill else Color.Transparent)
+                    .then(
+                        if (isSelected && sectionTheme.accentFillBorder.alpha > 0f) {
+                            Modifier.border(
+                                1.dp,
+                                sectionTheme.accentFillBorder,
+                                RoundedCornerShape(12.dp)
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
                     .clickable { onSelect(value) }
                     .testTag("${testTagPrefix}_$index"),
                 contentAlignment = Alignment.Center
@@ -562,7 +596,7 @@ private fun <T> SegmentedOptionRow(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = if (isSelected) ObsidianBackground else CrispText,
+                    color = if (isSelected) sectionTheme.onAccentFill else sectionTheme.primaryText,
                     maxLines = 1
                 )
             }
@@ -576,17 +610,18 @@ private fun BackupRestoreSection(
     onExportCards: () -> Unit,
     onImportCards: () -> Unit
 ) {
+    val sectionTheme = LocalSectionTheme.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(ObsidianBackground.copy(alpha = 0.7f))
+            .background(sectionTheme.surfaceElevated)
             .padding(14.dp)
     ) {
         Text(
             text = stringResource(R.string.settings_backup_title),
             style = MaterialTheme.typography.bodyMedium,
-            color = CrispText
+            color = sectionTheme.primaryText
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
@@ -594,7 +629,7 @@ private fun BackupRestoreSection(
                 if (isHinglish) R.string.settings_backup_subtitle_hi else R.string.settings_backup_subtitle
             ),
             style = MaterialTheme.typography.bodySmall,
-            color = MutedGrey
+            color = sectionTheme.secondaryText
         )
         Spacer(modifier = Modifier.height(12.dp))
         Row(
@@ -606,7 +641,14 @@ private fun BackupRestoreSection(
                     .weight(1f)
                     .height(48.dp)
                     .clip(CircleShape)
-                    .background(AccentGreen)
+                    .background(sectionTheme.accentFill)
+                    .then(
+                        if (sectionTheme.accentFillBorder.alpha > 0f) {
+                            Modifier.border(1.dp, sectionTheme.accentFillBorder, CircleShape)
+                        } else {
+                            Modifier
+                        }
+                    )
                     .clickable(onClick = onExportCards)
                     .padding(horizontal = 12.dp)
                     .testTag("export_cards_button"),
@@ -616,7 +658,7 @@ private fun BackupRestoreSection(
                 Icon(
                     painter = painterResource(R.drawable.ic_upload_file),
                     contentDescription = null,
-                    tint = ObsidianBackground,
+                    tint = sectionTheme.onAccentFill,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
@@ -625,7 +667,7 @@ private fun BackupRestoreSection(
                         if (isHinglish) R.string.action_export_cards_hi else R.string.action_export_cards
                     ),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = ObsidianBackground,
+                    color = sectionTheme.onAccentFill,
                     maxLines = 1
                 )
             }
@@ -635,8 +677,11 @@ private fun BackupRestoreSection(
                     .weight(1f)
                     .height(48.dp)
                     .clip(CircleShape)
-                    .background(DeepGreen.copy(alpha = 0.4f))
-                    .border(1.dp, AccentGreen.copy(alpha = 0.5f), CircleShape)
+                    .background(
+                        if (sectionTheme.isLight) sectionTheme.deepContainer
+                        else sectionTheme.deepContainer.copy(alpha = 0.48f)
+                    )
+                    .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.5f), CircleShape)
                     .clickable(onClick = onImportCards)
                     .padding(horizontal = 12.dp)
                     .testTag("import_cards_button"),
@@ -646,7 +691,7 @@ private fun BackupRestoreSection(
                 Icon(
                     painter = painterResource(R.drawable.ic_download),
                     contentDescription = null,
-                    tint = AccentGreen,
+                    tint = sectionTheme.accentTint,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
@@ -655,7 +700,7 @@ private fun BackupRestoreSection(
                         if (isHinglish) R.string.action_import_cards_hi else R.string.action_import_cards
                     ),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = CrispText,
+                    color = sectionTheme.onDeepContainer,
                     maxLines = 1
                 )
             }

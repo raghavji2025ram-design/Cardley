@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.model.PosterCard
-import com.example.ui.theme.ObsidianBackground
+import com.example.ui.theme.LocalSectionTheme
 import kotlin.math.abs
 
 enum class CarouselStyle {
@@ -39,7 +39,6 @@ enum class CarouselStyle {
 }
 
 private val CarouselEasing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1.0f)
-private val SideCardDimColor = ObsidianBackground.copy(alpha = 0.28f)
 
 /**
  * High-performance 3-visible-card Carousel supporting:
@@ -68,6 +67,7 @@ fun Carousel(
 ) {
     if (cards.isEmpty()) return
 
+    val sectionTheme = LocalSectionTheme.current
     val density = LocalDensity.current
     val safeCenterIndex = centerIndex.coerceIn(0, cards.lastIndex)
     var dragDeltaPx by remember { mutableFloatStateOf(0f) }
@@ -211,7 +211,7 @@ fun Carousel(
                             Box(
                                 modifier = Modifier
                                     .matchParentSize()
-                                    .background(SideCardDimColor)
+                                    .background(sectionTheme.sideCardDim)
                             )
                         }
                     }

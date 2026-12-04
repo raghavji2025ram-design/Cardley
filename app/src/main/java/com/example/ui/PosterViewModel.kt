@@ -10,6 +10,7 @@ import com.example.audio.CardSoundPlayer
 import com.example.data.PosterRepository
 import com.example.data.PosterSearchService
 import com.example.model.AppLanguage
+import com.example.model.AppThemeMode
 import com.example.model.CategoryCollection
 import com.example.model.MediaCategory
 import com.example.model.PosterBoxUiState
@@ -538,6 +539,10 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setLanguage(language: AppLanguage) {
         updateSettings { it.copy(language = language) }
+    }
+
+    fun setThemeMode(themeMode: AppThemeMode) {
+        updateSettings { it.copy(themeMode = themeMode) }
     }
 
     fun setAutoRotate(enabled: Boolean) {

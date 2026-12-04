@@ -36,8 +36,14 @@ enum class AppLanguage {
     HINGLISH
 }
 
+enum class AppThemeMode {
+    DARK,
+    LIGHT
+}
+
 data class PosterSettings(
     val language: AppLanguage = AppLanguage.ENGLISH,
+    val themeMode: AppThemeMode = AppThemeMode.DARK,
     val favoritesAutoRotate: Boolean = true,
     val rotationSpeed: RotationSpeed = RotationSpeed.NORMAL,
     val sideCardsBlur: Boolean = true,

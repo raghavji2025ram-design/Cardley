@@ -10,6 +10,7 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import com.example.model.AppLanguage
+import com.example.model.AppThemeMode
 import com.example.model.CategoryCollection
 import com.example.model.MediaCategory
 import com.example.model.PosterCard
@@ -608,6 +609,9 @@ class PosterRepository(private val context: Context) {
         val language = runCatching {
             AppLanguage.valueOf(obj.optString("language", AppLanguage.ENGLISH.name))
         }.getOrDefault(AppLanguage.ENGLISH)
+        val themeMode = runCatching {
+            AppThemeMode.valueOf(obj.optString("themeMode", AppThemeMode.DARK.name))
+        }.getOrDefault(AppThemeMode.DARK)
         val speed = runCatching {
             RotationSpeed.valueOf(obj.optString("rotationSpeed", RotationSpeed.NORMAL.name))
         }.getOrDefault(RotationSpeed.NORMAL)
@@ -616,6 +620,7 @@ class PosterRepository(private val context: Context) {
         }.getOrDefault(WatchingCardSize.MEDIUM)
         return PosterSettings(
             language = language,
+            themeMode = themeMode,
             favoritesAutoRotate = obj.optBoolean("favoritesAutoRotate", true),
             rotationSpeed = speed,
             sideCardsBlur = obj.optBoolean("sideCardsBlur", true),
@@ -628,6 +633,7 @@ class PosterRepository(private val context: Context) {
     private fun serializeSettings(settings: PosterSettings): JSONObject {
         return JSONObject().apply {
             put("language", settings.language.name)
+            put("themeMode", settings.themeMode.name)
             put("favoritesAutoRotate", settings.favoritesAutoRotate)
             put("rotationSpeed", settings.rotationSpeed.name)
             put("sideCardsBlur", settings.sideCardsBlur)

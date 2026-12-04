@@ -102,10 +102,9 @@ import com.example.R
 import com.example.model.MediaCategory
 import com.example.model.PosterSearchResult
 import com.example.model.SearchResultsState
-import com.example.ui.theme.AccentGreen
 import com.example.ui.theme.CrispText
-import com.example.ui.theme.DeepGreen
 import com.example.ui.theme.GlassPanel
+import com.example.ui.theme.LocalSectionTheme
 import com.example.ui.theme.MutedGrey
 import com.example.ui.theme.ObsidianBackground
 import kotlinx.coroutines.Job
@@ -137,6 +136,7 @@ fun PosterSearchSheet(
         onDismiss()
     }
 
+    val sectionTheme = LocalSectionTheme.current
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -151,7 +151,7 @@ fun PosterSearchSheet(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(ObsidianBackground.copy(alpha = 0.80f))
+                    .background(ObsidianBackground.copy(alpha = sectionTheme.backdropScrimAlpha))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -166,6 +166,7 @@ fun PosterSearchSheet(
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut()
         ) {
+            val topRimTintState = rememberUpdatedState(sectionTheme.accentTint)
             val density = LocalDensity.current
             val scope = rememberCoroutineScope()
             val keyboardController = LocalSoftwareKeyboardController.current
@@ -220,7 +221,7 @@ fun PosterSearchSheet(
                         translationY = sheetOffsetY
                     }
                     .clip(SearchSheetShape)
-                    .background(GlassPanel)
+                    .background(sectionTheme.panelBg)
                     .drawWithCache {
                         val cornerRadius =
                             28.dp.toPx().coerceAtMost(minOf(size.width, size.height) * 0.5f)
@@ -252,8 +253,8 @@ fun PosterSearchSheet(
                             )
                         }
                         val topRimBrush = Brush.verticalGradient(
-                            0f to AccentGreen.copy(alpha = 0.35f),
-                            0.72f to AccentGreen.copy(alpha = 0.14f),
+                            0f to topRimTintState.value.copy(alpha = 0.35f),
+                            0.72f to topRimTintState.value.copy(alpha = 0.14f),
                             1f to Color.Transparent,
                             startY = 0f,
                             endY = cornerRadius
@@ -312,10 +313,10 @@ fun PosterSearchSheet(
                             .align(Alignment.CenterHorizontally)
                             .size(width = if (isHandleDragging) 52.dp else 44.dp, height = 5.dp)
                             .clip(CircleShape)
-                            .background(
-                                if (isHandleDragging) AccentGreen.copy(alpha = 0.85f)
-                                else MutedGrey.copy(alpha = 0.55f)
-                            )
+                        .background(
+                            if (isHandleDragging) sectionTheme.accentTint.copy(alpha = 0.85f)
+                            else sectionTheme.secondaryText.copy(alpha = 0.45f)
+                        )
                     )
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -330,7 +331,7 @@ fun PosterSearchSheet(
                                 if (isHinglish) R.string.search_title_hi else R.string.search_title
                             ),
                             style = MaterialTheme.typography.headlineSmall,
-                            color = CrispText
+                            color = sectionTheme.primaryText
                         )
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -345,14 +346,17 @@ fun PosterSearchSheet(
                                     modifier = Modifier
                                         .size(48.dp)
                                         .clip(CircleShape)
-                                        .background(DeepGreen.copy(alpha = 0.55f))
-                                        .border(1.dp, AccentGreen.copy(alpha = 0.65f), CircleShape)
+                                        .background(
+                                            if (sectionTheme.isLight) sectionTheme.deepContainer
+                                            else sectionTheme.deepContainer.copy(alpha = 0.55f)
+                                        )
+                                        .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.65f), CircleShape)
                                         .testTag("search_gallery_photo_button")
                                 ) {
                                     Icon(
                                         painter = painterResource(R.drawable.ic_photo),
                                         contentDescription = stringResource(R.string.cd_pick_gallery_photo),
-                                        tint = AccentGreen,
+                                        tint = sectionTheme.accentTint,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -365,13 +369,14 @@ fun PosterSearchSheet(
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(CircleShape)
-                                    .background(ObsidianBackground.copy(alpha = 0.5f))
+                                    .background(sectionTheme.surfaceElevated)
+                                    .border(1.dp, sectionTheme.subtleBorder, CircleShape)
                                     .testTag("search_close_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = stringResource(R.string.cd_close_search),
-                                    tint = CrispText
+                                    tint = sectionTheme.primaryText
                                 )
                             }
                         }
@@ -424,8 +429,8 @@ fun PosterSearchSheet(
 
                         SearchResultsState.Loading -> {
                             CircularProgressIndicator(
-                                color = AccentGreen,
-                                trackColor = DeepGreen.copy(alpha = 0.35f),
+                                color = sectionTheme.accentTint,
+                                trackColor = sectionTheme.deepContainer.copy(alpha = 0.35f),
                                 modifier = Modifier
                                     .size(40.dp)
                                     .testTag("search_loading_indicator")
@@ -503,20 +508,21 @@ private fun SearchInputPill(
     onQueryChange: (String) -> Unit,
     onSearchAction: () -> Unit
 ) {
+    val sectionTheme = LocalSectionTheme.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(50.dp)
             .clip(CircleShape)
-            .background(ObsidianBackground)
-            .border(1.2.dp, AccentGreen.copy(alpha = 0.45f), CircleShape)
+            .background(sectionTheme.surfaceElevated)
+            .border(1.2.dp, sectionTheme.accentTint.copy(alpha = 0.45f), CircleShape)
             .padding(start = 16.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = Icons.Rounded.Search,
             contentDescription = null,
-            tint = AccentGreen,
+            tint = sectionTheme.accentTint,
             modifier = Modifier.size(20.dp)
         )
         Spacer(modifier = Modifier.width(10.dp))
@@ -528,7 +534,7 @@ private fun SearchInputPill(
                 Text(
                     text = placeholder,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MutedGrey,
+                    color = sectionTheme.secondaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -537,8 +543,8 @@ private fun SearchInputPill(
                 value = query,
                 onValueChange = onQueryChange,
                 singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = CrispText),
-                cursorBrush = SolidColor(AccentGreen),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = sectionTheme.primaryText),
+                cursorBrush = SolidColor(sectionTheme.accentTint),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onSearchAction() }),
                 modifier = Modifier
@@ -557,7 +563,7 @@ private fun SearchInputPill(
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = stringResource(R.string.cd_clear_search),
-                    tint = MutedGrey,
+                    tint = sectionTheme.secondaryText,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -570,6 +576,7 @@ private fun SearchLockedSectionPill(
     category: MediaCategory,
     isHinglish: Boolean
 ) {
+    val sectionTheme = LocalSectionTheme.current
     val labelRes = when (category) {
         MediaCategory.ANIME -> if (isHinglish) R.string.search_lock_anime_hi else R.string.search_lock_anime
         MediaCategory.SERIES -> if (isHinglish) R.string.search_lock_series_hi else R.string.search_lock_series
@@ -579,8 +586,11 @@ private fun SearchLockedSectionPill(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(DeepGreen.copy(alpha = 0.35f))
-            .border(1.dp, AccentGreen.copy(alpha = 0.48f), RoundedCornerShape(14.dp))
+            .background(
+                if (sectionTheme.isLight) sectionTheme.deepContainer
+                else sectionTheme.deepContainer.copy(alpha = 0.40f)
+            )
+            .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.48f), RoundedCornerShape(14.dp))
             .padding(horizontal = 14.dp, vertical = 9.dp)
             .testTag("search_locked_category_pill"),
         verticalAlignment = Alignment.CenterVertically,
@@ -590,13 +600,13 @@ private fun SearchLockedSectionPill(
             modifier = Modifier
                 .size(8.dp)
                 .clip(CircleShape)
-                .background(AccentGreen)
+                .background(sectionTheme.accentTint)
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = stringResource(labelRes),
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-            color = CrispText,
+            color = sectionTheme.onDeepContainer,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -610,13 +620,14 @@ private fun SearchStatusCard(
     onRetry: () -> Unit = {},
     testTag: String
 ) {
+    val sectionTheme = LocalSectionTheme.current
     Column(
         modifier = Modifier
             .padding(horizontal = 16.dp)
             .widthIn(min = 220.dp, max = 300.dp)
             .clip(SearchStateBoxShape)
-            .background(ObsidianBackground.copy(alpha = 0.72f))
-            .border(1.dp, AccentGreen.copy(alpha = 0.28f), SearchStateBoxShape)
+            .background(sectionTheme.surfaceElevated)
+            .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.28f), SearchStateBoxShape)
             .padding(horizontal = 20.dp, vertical = 20.dp)
             .testTag(testTag),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -625,13 +636,13 @@ private fun SearchStatusCard(
         Icon(
             imageVector = Icons.Rounded.Search,
             contentDescription = null,
-            tint = AccentGreen,
+            tint = sectionTheme.accentTint,
             modifier = Modifier.size(30.dp)
         )
         Text(
             text = message,
             style = MaterialTheme.typography.bodyMedium,
-            color = CrispText,
+            color = sectionTheme.primaryText,
             textAlign = TextAlign.Center
         )
         if (showRetry) {
@@ -639,7 +650,14 @@ private fun SearchStatusCard(
                 modifier = Modifier
                     .height(40.dp)
                     .clip(CircleShape)
-                    .background(AccentGreen)
+                    .background(sectionTheme.accentFill)
+                    .then(
+                        if (sectionTheme.accentFillBorder.alpha > 0f) {
+                            Modifier.border(1.dp, sectionTheme.accentFillBorder, CircleShape)
+                        } else {
+                            Modifier
+                        }
+                    )
                     .clickable(onClick = onRetry)
                     .padding(horizontal = 20.dp)
                     .testTag("search_retry_button"),
@@ -648,7 +666,7 @@ private fun SearchStatusCard(
                 Text(
                     text = stringResource(R.string.search_retry),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = ObsidianBackground
+                    color = sectionTheme.onAccentFill
                 )
             }
         }
@@ -667,6 +685,7 @@ private fun SearchPosterCard(
     testTag: String,
     onSwipedToWatching: () -> Unit
 ) {
+    val sectionTheme = LocalSectionTheme.current
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
@@ -675,7 +694,9 @@ private fun SearchPosterCard(
             .background(ObsidianBackground)
             .border(
                 width = if (isAdded) 1.6.dp else 1.2.dp,
-                color = AccentGreen.copy(alpha = if (isAdded) 0.9f else 0.42f),
+                color = sectionTheme.cardOutline.copy(
+                    alpha = if (isAdded) sectionTheme.cardOutlineCenterAlpha else sectionTheme.cardOutlineSideAlpha
+                ),
                 shape = SearchCardShape
             )
             .testTag(testTag)
@@ -787,10 +808,11 @@ private fun SwipeToWatchingPill(
         }
     }
 
+    val sectionTheme = LocalSectionTheme.current
     val pillBgColor by animateColorAsState(
         targetValue = when {
-            isAdded -> AccentGreen
-            isAdding -> DeepGreen
+            isAdded -> sectionTheme.accentFill
+            isAdding -> sectionTheme.deepContainer
             else -> Color.Transparent
         },
         animationSpec = if (reducedMotion) snap() else tween(200),
@@ -798,9 +820,9 @@ private fun SwipeToWatchingPill(
     )
 
     val borderColor = when {
-        isAdded -> AccentGreen
-        isAdding -> AccentGreen.copy(alpha = 0.7f)
-        else -> AccentGreen.copy(alpha = 0.45f)
+        isAdded -> sectionTheme.accentTint
+        isAdding -> sectionTheme.accentTint.copy(alpha = 0.7f)
+        else -> sectionTheme.accentTint.copy(alpha = 0.45f)
     }
 
     val pillBrush = remember {
@@ -948,7 +970,7 @@ private fun SwipeToWatchingPill(
                     fontSize = labelFontSize,
                     fontWeight = FontWeight.Bold
                 ),
-                color = if (isAdded) ObsidianBackground else CrispText.copy(alpha = 0.94f),
+                color = if (isAdded) sectionTheme.onAccentFill else CrispText.copy(alpha = 0.94f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
@@ -971,13 +993,13 @@ private fun SwipeToWatchingPill(
                         }
                     }
                     .clip(CircleShape)
-                    .background(if (isAdded) ObsidianBackground else CrispText),
+                    .background(if (isAdded) sectionTheme.onAccentFill else CrispText),
                 contentAlignment = Alignment.Center
             ) {
                 when {
                     isAdding -> {
                         CircularProgressIndicator(
-                            color = DeepGreen,
+                            color = sectionTheme.deepContainer,
                             strokeWidth = 2.dp,
                             modifier = Modifier.fillMaxSize(0.58f)
                         )
@@ -987,7 +1009,7 @@ private fun SwipeToWatchingPill(
                         Icon(
                             imageVector = Icons.Rounded.Check,
                             contentDescription = null,
-                            tint = AccentGreen,
+                            tint = sectionTheme.onAccentCircleIcon,
                             modifier = Modifier.fillMaxSize(0.58f)
                         )
                     }

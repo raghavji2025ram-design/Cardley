@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import com.example.model.AppLanguage
+import com.example.model.AppThemeMode
 import com.example.model.MediaCategory
 import com.example.model.RotationSpeed
 import com.example.model.WatchingCardSize
@@ -116,6 +117,7 @@ class ExampleRobolectricTest {
     @Test
     fun `settings persist across viewmodel reloads`() {
         val vm1 = createViewModel()
+        vm1.setThemeMode(AppThemeMode.LIGHT)
         vm1.setLanguage(AppLanguage.HINGLISH)
         vm1.setAutoRotate(false)
         vm1.setRotationSpeed(RotationSpeed.FAST)
@@ -128,6 +130,7 @@ class ExampleRobolectricTest {
         viewModelStore = ViewModelStore()
         val vm2 = createViewModel()
         val settings = vm2.uiState.value.settings
+        assertEquals(AppThemeMode.LIGHT, settings.themeMode)
         assertEquals(AppLanguage.HINGLISH, settings.language)
         assertFalse(settings.favoritesAutoRotate)
         assertEquals(RotationSpeed.FAST, settings.rotationSpeed)
@@ -455,5 +458,65 @@ class ExampleRobolectricTest {
         }
         assertEquals(1, allowed.size)
         assertEquals("Inception", allowed.first().title)
+    }
+
+    @Test
+    fun `section themes match Anime green, Series purple, and Movie black while settings stay shared`() {
+        val animeTheme = com.example.ui.theme.sectionThemeFor(MediaCategory.ANIME)
+        val seriesTheme = com.example.ui.theme.sectionThemeFor(MediaCategory.SERIES)
+        val movieTheme = com.example.ui.theme.sectionThemeFor(MediaCategory.MOVIE)
+
+        assertEquals(com.example.ui.theme.AccentGreen, animeTheme.cardOutline)
+        assertEquals(com.example.ui.theme.SeriesPurpleOutline, seriesTheme.cardOutline)
+        assertEquals(com.example.ui.theme.MovieBlackOutline, movieTheme.cardOutline)
+        assertEquals(com.example.ui.theme.SeriesPurple, seriesTheme.accentFill)
+        assertEquals(com.example.ui.theme.MovieJetBlack, movieTheme.accentFill)
+
+        val vm = createViewModel()
+        vm.selectCategory(MediaCategory.SERIES)
+        vm.setLanguage(AppLanguage.HINGLISH)
+        vm.setSoundEffects(false)
+        vm.setWatchingCardSize(WatchingCardSize.LARGE)
+
+        vm.selectCategory(MediaCategory.MOVIE)
+        assertEquals(AppLanguage.HINGLISH, vm.uiState.value.settings.language)
+        assertFalse(vm.uiState.value.settings.soundEffects)
+        assertEquals(WatchingCardSize.LARGE, vm.uiState.value.settings.watchingCardSize)
+
+        vm.selectCategory(MediaCategory.ANIME)
+        assertEquals(AppLanguage.HINGLISH, vm.uiState.value.settings.language)
+        assertFalse(vm.uiState.value.settings.soundEffects)
+        assertEquals(WatchingCardSize.LARGE, vm.uiState.value.settings.watchingCardSize)
+    }
+
+    @Test
+    fun `white and dark theme palettes adapt surface colors per section and stay shared`() {
+        val animeLight = com.example.ui.theme.sectionThemeFor(MediaCategory.ANIME, AppThemeMode.LIGHT)
+        val seriesLight = com.example.ui.theme.sectionThemeFor(MediaCategory.SERIES, AppThemeMode.LIGHT)
+        val movieLight = com.example.ui.theme.sectionThemeFor(MediaCategory.MOVIE, AppThemeMode.LIGHT)
+        val animeDark = com.example.ui.theme.sectionThemeFor(MediaCategory.ANIME, AppThemeMode.DARK)
+
+        assertTrue(animeLight.isLight)
+        assertTrue(seriesLight.isLight)
+        assertTrue(movieLight.isLight)
+        assertFalse(animeDark.isLight)
+
+        assertEquals(com.example.ui.theme.LightAnimeScreenBg, animeLight.screenBg)
+        assertEquals(com.example.ui.theme.LightSeriesScreenBg, seriesLight.screenBg)
+        assertEquals(com.example.ui.theme.LightMovieScreenBg, movieLight.screenBg)
+
+        assertEquals(com.example.ui.theme.LightAnimeTint, animeLight.cardOutline)
+        assertEquals(com.example.ui.theme.SeriesPurpleOutline, seriesLight.cardOutline)
+        assertEquals(com.example.ui.theme.MovieBlackOutline, movieLight.cardOutline)
+
+        val vm = createViewModel()
+        vm.selectCategory(MediaCategory.SERIES)
+        vm.setThemeMode(AppThemeMode.LIGHT)
+
+        vm.selectCategory(MediaCategory.MOVIE)
+        assertEquals(AppThemeMode.LIGHT, vm.uiState.value.settings.themeMode)
+
+        vm.selectCategory(MediaCategory.ANIME)
+        assertEquals(AppThemeMode.LIGHT, vm.uiState.value.settings.themeMode)
     }
 }
