@@ -53,8 +53,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -233,11 +238,51 @@ fun SettingsSheet(
                     }
                     .clip(SheetShape)
                     .background(GlassPanel)
-                    .border(
-                        width = 1.dp,
-                        color = AccentGreen.copy(alpha = 0.35f),
-                        shape = SheetShape
-                    )
+                    .drawWithCache {
+                        val cornerRadius = 28.dp.toPx().coerceAtMost(minOf(size.width, size.height) * 0.5f)
+                        val strokePx = 1.dp.toPx()
+                        val halfStroke = strokePx * 0.5f
+                        val topRimPath = Path().apply {
+                            arcTo(
+                                rect = Rect(
+                                    left = halfStroke,
+                                    top = halfStroke,
+                                    right = cornerRadius * 2f - halfStroke,
+                                    bottom = cornerRadius * 2f - halfStroke
+                                ),
+                                startAngleDegrees = 180f,
+                                sweepAngleDegrees = 90f,
+                                forceMoveTo = true
+                            )
+                            lineTo(size.width - cornerRadius, halfStroke)
+                            arcTo(
+                                rect = Rect(
+                                    left = size.width - cornerRadius * 2f + halfStroke,
+                                    top = halfStroke,
+                                    right = size.width - halfStroke,
+                                    bottom = cornerRadius * 2f - halfStroke
+                                ),
+                                startAngleDegrees = 270f,
+                                sweepAngleDegrees = 90f,
+                                forceMoveTo = false
+                            )
+                        }
+                        val topRimBrush = Brush.verticalGradient(
+                            0f to AccentGreen.copy(alpha = 0.35f),
+                            0.72f to AccentGreen.copy(alpha = 0.14f),
+                            1f to Color.Transparent,
+                            startY = 0f,
+                            endY = cornerRadius
+                        )
+                        onDrawWithContent {
+                            drawContent()
+                            drawPath(
+                                path = topRimPath,
+                                brush = topRimBrush,
+                                style = Stroke(width = strokePx)
+                            )
+                        }
+                    }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
