@@ -605,9 +605,9 @@ private fun PosterBoxHeader(
                         .matchParentSize()
                         .background(
                             Brush.horizontalGradient(
-                                0f to ObsidianBackground.copy(alpha = if (isMenuOpen) 0.36f else 0.12f),
-                                0.55f to ObsidianBackground.copy(alpha = if (isMenuOpen) 0.42f else 0.22f),
-                                1f to ObsidianBackground.copy(alpha = if (isMenuOpen) 0.46f else 0.32f)
+                                0f to ObsidianBackground.copy(alpha = if (isMenuOpen) 0.34f else 0.14f),
+                                0.55f to ObsidianBackground.copy(alpha = if (isMenuOpen) 0.40f else 0.26f),
+                                1f to ObsidianBackground.copy(alpha = if (isMenuOpen) 0.46f else 0.36f)
                             )
                         )
                 )
@@ -616,9 +616,9 @@ private fun PosterBoxHeader(
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
                         shadow = Shadow(
-                            color = ObsidianBackground.copy(alpha = 0.92f),
+                            color = ObsidianBackground.copy(alpha = 0.96f),
                             offset = Offset(0f, 1.5f),
-                            blurRadius = 6f
+                            blurRadius = 8f
                         )
                     ),
                     color = CrispText,
