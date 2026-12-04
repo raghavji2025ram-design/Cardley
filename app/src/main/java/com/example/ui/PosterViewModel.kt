@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.R
 import com.example.data.PosterRepository
 import com.example.model.AppLanguage
+import com.example.model.CategoryCollection
+import com.example.model.MediaCategory
 import com.example.model.PosterBoxUiState
 import com.example.model.PosterCard
 import com.example.model.PosterSettings
@@ -22,8 +24,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * ViewModel coordinating Favorites/Watching carousels, 3D flip states,
- * auto-rotation timer, gallery photo resizing, and persistent settings.
+ * ViewModel coordinating Anime/Series/Movie category shelves, Favorites/Watching carousels,
+ * 3D flip states, auto-rotation timer, gallery photo resizing, and persistent settings.
  */
 class PosterViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -37,6 +39,8 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
     init {
         val loaded = repository.loadState()
         _uiState.value = PosterBoxUiState(
+            activeCategory = loaded.activeCategory,
+            categories = loaded.categories,
             favorites = loaded.favorites,
             watching = loaded.watching,
             favoritesCenterIndex = loaded.favoritesCenterIndex,
@@ -65,12 +69,46 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun toggleCategoryMenu() {
+        _uiState.update { it.copy(isCategoryMenuOpen = !it.isCategoryMenuOpen) }
+    }
+
+    fun closeCategoryMenu() {
+        _uiState.update { it.copy(isCategoryMenuOpen = false) }
+    }
+
+    fun selectCategory(category: MediaCategory) {
+        _uiState.update { state ->
+            if (state.activeCategory == category) return@update state
+            val syncedCategories = state.categories.toMutableMap().apply {
+                this[state.activeCategory] = CategoryCollection(
+                    favorites = state.favorites,
+                    watching = state.watching,
+                    favoritesCenterIndex = state.favoritesCenterIndex,
+                    watchingCenterIndex = state.watchingCenterIndex
+                )
+            }
+            val nextCollection = syncedCategories[category] ?: CategoryCollection()
+            state.copy(
+                activeCategory = category,
+                categories = syncedCategories,
+                favorites = nextCollection.favorites,
+                watching = nextCollection.watching,
+                favoritesCenterIndex = nextCollection.favoritesCenterIndex,
+                watchingCenterIndex = nextCollection.watchingCenterIndex,
+                isFavoritesCenterFlipped = false,
+                isWatchingCenterFlipped = false
+            )
+        }
+        persistCurrentState()
+    }
+
     fun selectFavoritesIndex(index: Int) {
         _uiState.update { state ->
             if (state.favorites.isEmpty()) return@update state
             val safeIndex = ((index % state.favorites.size) + state.favorites.size) % state.favorites.size
             if (safeIndex == state.favoritesCenterIndex) return@update state
-            state.copy(
+            state.withActiveCollectionUpdated(
                 favoritesCenterIndex = safeIndex,
                 isFavoritesCenterFlipped = false
             )
@@ -83,7 +121,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             if (state.watching.isEmpty()) return@update state
             val safeIndex = ((index % state.watching.size) + state.watching.size) % state.watching.size
             if (safeIndex == state.watchingCenterIndex) return@update state
-            state.copy(
+            state.withActiveCollectionUpdated(
                 watchingCenterIndex = safeIndex,
                 isWatchingCenterFlipped = false
             )
@@ -111,10 +149,11 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
 
     /**
      * Copies the Watching card into Favorites and jumps Favorites to that card.
-     * Then after ~0.6s removes the card from Watching.
+     * Then after ~0.6s removes the card from Watching in the same category.
      */
     fun favoriteWatchingCard(cardId: String) {
         val currentState = _uiState.value
+        val targetCategory = currentState.activeCategory
         val sourceCard = currentState.watching.find { it.id == cardId } ?: return
 
         val favoriteCopy = PosterCard(
@@ -125,11 +164,15 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         )
 
         _uiState.update { state ->
-            val updatedFavs = state.favorites + favoriteCopy
-            state.copy(
-                favorites = updatedFavs,
-                favoritesCenterIndex = updatedFavs.lastIndex,
-                isFavoritesCenterFlipped = false
+            val currentCol = state.collectionFor(targetCategory)
+            val updatedFavs = currentCol.favorites + favoriteCopy
+            state.withCollectionReplaced(
+                category = targetCategory,
+                collection = currentCol.copy(
+                    favorites = updatedFavs,
+                    favoritesCenterIndex = updatedFavs.lastIndex
+                ),
+                resetFavFlip = true
             )
         }
         persistCurrentState()
@@ -137,19 +180,23 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             delay(600L)
             _uiState.update { state ->
-                val idx = state.watching.indexOfFirst { it.id == cardId }
+                val currentCol = state.collectionFor(targetCategory)
+                val idx = currentCol.watching.indexOfFirst { it.id == cardId }
                 if (idx == -1) return@update state
-                val remaining = state.watching.toMutableList().apply { removeAt(idx) }
+                val remaining = currentCol.watching.toMutableList().apply { removeAt(idx) }
                 val nextIndex = when {
                     remaining.isEmpty() -> 0
-                    state.watchingCenterIndex >= remaining.size -> remaining.lastIndex
-                    idx < state.watchingCenterIndex -> (state.watchingCenterIndex - 1).coerceAtLeast(0)
-                    else -> state.watchingCenterIndex
+                    currentCol.watchingCenterIndex >= remaining.size -> remaining.lastIndex
+                    idx < currentCol.watchingCenterIndex -> (currentCol.watchingCenterIndex - 1).coerceAtLeast(0)
+                    else -> currentCol.watchingCenterIndex
                 }
-                state.copy(
-                    watching = remaining,
-                    watchingCenterIndex = nextIndex,
-                    isWatchingCenterFlipped = false
+                state.withCollectionReplaced(
+                    category = targetCategory,
+                    collection = currentCol.copy(
+                        watching = remaining,
+                        watchingCenterIndex = nextIndex
+                    ),
+                    resetWatchFlip = true
                 )
             }
             persistCurrentState()
@@ -177,7 +224,6 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 safeWatchIndex.coerceAtMost(updatedWatching.lastIndex)
             }
 
-            // Remove any Favorites copy linked to this Watching card
             val updatedFavs = current.favorites.filterNot {
                 it.sourceWatchingId == removedCard.id || it.id == removedCard.id
             }
@@ -185,7 +231,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 current.favoritesCenterIndex.coerceIn(0, updatedFavs.lastIndex)
             }
 
-            current.copy(
+            current.withActiveCollectionUpdated(
                 watching = updatedWatching,
                 watchingCenterIndex = nextWatchIdx,
                 isWatchingCenterFlipped = false,
@@ -214,7 +260,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             val nextFavIdx = if (updatedFavs.isEmpty()) 0 else {
                 safeFavIndex.coerceIn(0, updatedFavs.lastIndex)
             }
-            current.copy(
+            current.withActiveCollectionUpdated(
                 favorites = updatedFavs,
                 favoritesCenterIndex = nextFavIdx,
                 isFavoritesCenterFlipped = false
@@ -226,33 +272,40 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
-     * Handles a gallery photo picked via the bottom "+ Photo" button:
+     * Handles a gallery photo picked via the bottom Photo button for the active category:
      * - If Watching is empty: creates a new card with this photo on its front.
      * - If center card is showing front: sets frontPath.
      * - If center card is flipped: sets backPath.
      */
     fun addPhotoToCurrentWatching(uri: Uri) {
+        val targetCategory = _uiState.value.activeCategory
         viewModelScope.launch {
             val savedPath = repository.saveResizedImage(uri, "card") ?: return@launch
             _uiState.update { state ->
-                if (state.watching.isEmpty()) {
+                val targetCol = state.collectionFor(targetCategory)
+                val updatedCol = if (targetCol.watching.isEmpty()) {
                     val newCard = PosterCard(frontPath = savedPath, isPlaceholder = false)
-                    state.copy(
+                    targetCol.copy(
                         watching = listOf(newCard),
-                        watchingCenterIndex = 0,
-                        isWatchingCenterFlipped = false
+                        watchingCenterIndex = 0
                     )
                 } else {
-                    val safeIdx = state.watchingCenterIndex.coerceIn(0, state.watching.lastIndex)
-                    val updated = state.watching.toMutableList()
+                    val safeIdx = targetCol.watchingCenterIndex.coerceIn(0, targetCol.watching.lastIndex)
+                    val updated = targetCol.watching.toMutableList()
                     val target = updated[safeIdx]
-                    updated[safeIdx] = if (state.isWatchingCenterFlipped) {
+                    val updateBack = state.activeCategory == targetCategory && state.isWatchingCenterFlipped
+                    updated[safeIdx] = if (updateBack) {
                         target.copy(backPath = savedPath)
                     } else {
                         target.copy(frontPath = savedPath)
                     }
-                    state.copy(watching = updated)
+                    targetCol.copy(watching = updated)
                 }
+                state.withCollectionReplaced(
+                    category = targetCategory,
+                    collection = updatedCol,
+                    resetWatchFlip = targetCol.watching.isEmpty()
+                )
             }
             showToast(getLocalizedString(R.string.toast_photo_updated, R.string.toast_photo_updated_hi))
             persistCurrentState()
@@ -299,7 +352,9 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 destinationUri = destinationUri,
                 favorites = state.favorites,
                 watching = state.watching,
-                settings = state.settings
+                settings = state.settings,
+                activeCategory = state.activeCategory,
+                categories = state.categories
             )
             if (count >= 0) {
                 showToast(
@@ -322,19 +377,37 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 showToast(getLocalizedString(R.string.toast_import_failed, R.string.toast_import_failed_hi))
                 return@launch
             }
+            var totalImported = 0
             _uiState.update { state ->
-                state.copy(
-                    favorites = imported.favorites,
-                    watching = imported.watching,
-                    favoritesCenterIndex = 0,
-                    watchingCenterIndex = 0,
-                    isFavoritesCenterFlipped = false,
-                    isWatchingCenterFlipped = false
-                )
+                val importedCategories = imported.categories
+                if (importedCategories != null) {
+                    totalImported = importedCategories.values.sumOf {
+                        it.favorites.count { c -> !c.isPlaceholder } + it.watching.size
+                    }
+                    val activeCol = importedCategories[state.activeCategory] ?: CategoryCollection()
+                    state.copy(
+                        categories = importedCategories,
+                        favorites = activeCol.favorites,
+                        watching = activeCol.watching,
+                        favoritesCenterIndex = 0,
+                        watchingCenterIndex = 0,
+                        isFavoritesCenterFlipped = false,
+                        isWatchingCenterFlipped = false
+                    )
+                } else {
+                    totalImported = imported.favorites.size + imported.watching.size
+                    state.withActiveCollectionUpdated(
+                        favorites = imported.favorites,
+                        watching = imported.watching,
+                        favoritesCenterIndex = 0,
+                        watchingCenterIndex = 0,
+                        isFavoritesCenterFlipped = false,
+                        isWatchingCenterFlipped = false
+                    )
+                }
             }
             persistCurrentState()
             pruneUnusedFiles()
-            val totalImported = imported.favorites.size + imported.watching.size
             showToast(
                 getLocalizedFormattedString(
                     R.string.toast_import_success,
@@ -345,6 +418,71 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun PosterBoxUiState.collectionFor(category: MediaCategory): CategoryCollection {
+        return if (category == activeCategory) {
+            CategoryCollection(
+                favorites = favorites,
+                watching = watching,
+                favoritesCenterIndex = favoritesCenterIndex,
+                watchingCenterIndex = watchingCenterIndex
+            )
+        } else {
+            categories[category] ?: CategoryCollection()
+        }
+    }
+
+    private fun PosterBoxUiState.withActiveCollectionUpdated(
+        favorites: List<PosterCard> = this.favorites,
+        watching: List<PosterCard> = this.watching,
+        favoritesCenterIndex: Int = this.favoritesCenterIndex,
+        watchingCenterIndex: Int = this.watchingCenterIndex,
+        isFavoritesCenterFlipped: Boolean = this.isFavoritesCenterFlipped,
+        isWatchingCenterFlipped: Boolean = this.isWatchingCenterFlipped
+    ): PosterBoxUiState {
+        val updatedCol = CategoryCollection(
+            favorites = favorites,
+            watching = watching,
+            favoritesCenterIndex = favoritesCenterIndex,
+            watchingCenterIndex = watchingCenterIndex
+        )
+        val updatedMap = categories.toMutableMap().apply {
+            this[activeCategory] = updatedCol
+        }
+        return copy(
+            categories = updatedMap,
+            favorites = favorites,
+            watching = watching,
+            favoritesCenterIndex = favoritesCenterIndex,
+            watchingCenterIndex = watchingCenterIndex,
+            isFavoritesCenterFlipped = isFavoritesCenterFlipped,
+            isWatchingCenterFlipped = isWatchingCenterFlipped
+        )
+    }
+
+    private fun PosterBoxUiState.withCollectionReplaced(
+        category: MediaCategory,
+        collection: CategoryCollection,
+        resetFavFlip: Boolean = false,
+        resetWatchFlip: Boolean = false
+    ): PosterBoxUiState {
+        val updatedMap = categories.toMutableMap().apply {
+            this[category] = collection
+        }
+        return if (category == activeCategory) {
+            copy(
+                categories = updatedMap,
+                favorites = collection.favorites,
+                watching = collection.watching,
+                favoritesCenterIndex = collection.favoritesCenterIndex,
+                watchingCenterIndex = collection.watchingCenterIndex,
+                isFavoritesCenterFlipped = if (resetFavFlip) false else isFavoritesCenterFlipped,
+                isWatchingCenterFlipped = if (resetWatchFlip) false else isWatchingCenterFlipped
+            )
+        } else {
+            copy(categories = updatedMap)
+        }
+    }
+
     private fun updateSettings(transform: (PosterSettings) -> PosterSettings) {
         _uiState.update { it.copy(settings = transform(it.settings)) }
         persistCurrentState()
@@ -352,19 +490,33 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun persistCurrentState() {
         val state = _uiState.value
+        val syncedCategories = state.categories.toMutableMap().apply {
+            this[state.activeCategory] = CategoryCollection(
+                favorites = state.favorites,
+                watching = state.watching,
+                favoritesCenterIndex = state.favoritesCenterIndex,
+                watchingCenterIndex = state.watchingCenterIndex
+            )
+        }
         repository.saveState(
-            favorites = state.favorites,
-            watching = state.watching,
-            favoritesCenterIndex = state.favoritesCenterIndex,
-            watchingCenterIndex = state.watchingCenterIndex,
+            activeCategory = state.activeCategory,
+            categories = syncedCategories,
             settings = state.settings
         )
     }
 
     private fun pruneUnusedFiles() {
         val state = _uiState.value
+        val syncedCategories = state.categories.toMutableMap().apply {
+            this[state.activeCategory] = CategoryCollection(
+                favorites = state.favorites,
+                watching = state.watching,
+                favoritesCenterIndex = state.favoritesCenterIndex,
+                watchingCenterIndex = state.watchingCenterIndex
+            )
+        }
         viewModelScope.launch {
-            repository.pruneUnusedImages(state.favorites, state.watching, state.settings)
+            repository.pruneUnusedImages(syncedCategories)
         }
     }
 

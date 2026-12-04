@@ -1,5 +1,9 @@
 <resources>
     <string name="app_name">MY EXP</string>
+    <string name="category_anime">Anime</string>
+    <string name="category_series">Series</string>
+    <string name="category_movie">Movie</string>
+    <string name="cd_toggle_category_menu">Toggle category options</string>
     <string name="section_favorites">Favorites</string>
     <string name="section_watching">Watching</string>
     <string name="action_remove">Remove</string>

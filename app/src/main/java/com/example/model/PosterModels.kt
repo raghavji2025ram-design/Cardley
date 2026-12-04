@@ -50,7 +50,23 @@ data class ToastData(
     val message: String
 )
 
+enum class MediaCategory {
+    ANIME,
+    SERIES,
+    MOVIE
+}
+
+data class CategoryCollection(
+    val favorites: List<PosterCard> = emptyList(),
+    val watching: List<PosterCard> = emptyList(),
+    val favoritesCenterIndex: Int = 0,
+    val watchingCenterIndex: Int = 0
+)
+
 data class PosterBoxUiState(
+    val activeCategory: MediaCategory = MediaCategory.ANIME,
+    val isCategoryMenuOpen: Boolean = false,
+    val categories: Map<MediaCategory, CategoryCollection> = emptyMap(),
     val favorites: List<PosterCard> = emptyList(),
     val watching: List<PosterCard> = emptyList(),
     val favoritesCenterIndex: Int = 0,

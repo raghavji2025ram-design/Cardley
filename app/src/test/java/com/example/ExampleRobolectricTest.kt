@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import com.example.model.AppLanguage
+import com.example.model.MediaCategory
 import com.example.model.RotationSpeed
 import com.example.model.WatchingCardSize
 import com.example.ui.PosterViewModel
@@ -201,5 +202,40 @@ class ExampleRobolectricTest {
         assertTrue(java.io.File(imported.favorites.first().frontPath!!).exists())
         assertTrue(java.io.File(imported.favorites.first().backPath!!).exists())
         assertTrue(java.io.File(imported.watching.first().frontPath!!).exists())
+    }
+
+    @Test
+    fun `switching between Anime, Series, and Movie keeps collections separate and persists`() {
+        val vm1 = createViewModel()
+        assertFalse(vm1.uiState.value.isCategoryMenuOpen)
+        assertEquals(MediaCategory.ANIME, vm1.uiState.value.activeCategory)
+
+        vm1.toggleCategoryMenu()
+        assertTrue(vm1.uiState.value.isCategoryMenuOpen)
+
+        val animeCard = vm1.uiState.value.watching.first()
+        vm1.favoriteWatchingCard(animeCard.id)
+        testDispatcher.scheduler.advanceTimeBy(650L)
+        testDispatcher.scheduler.runCurrent()
+        assertEquals(1, vm1.uiState.value.realFavoritesCount)
+
+        vm1.selectCategory(MediaCategory.SERIES)
+        assertEquals(MediaCategory.SERIES, vm1.uiState.value.activeCategory)
+        assertEquals(0, vm1.uiState.value.realFavoritesCount)
+        assertEquals(6, vm1.uiState.value.watching.size)
+
+        vm1.selectCategory(MediaCategory.MOVIE)
+        assertEquals(MediaCategory.MOVIE, vm1.uiState.value.activeCategory)
+        assertEquals(0, vm1.uiState.value.realFavoritesCount)
+        assertEquals(6, vm1.uiState.value.watching.size)
+
+        // Reload ViewModel and verify active category + Anime favorite persisted
+        viewModelStore.clear()
+        viewModelStore = ViewModelStore()
+        val vm2 = createViewModel()
+        assertEquals(MediaCategory.MOVIE, vm2.uiState.value.activeCategory)
+        vm2.selectCategory(MediaCategory.ANIME)
+        assertEquals(1, vm2.uiState.value.realFavoritesCount)
+        assertEquals(5, vm2.uiState.value.watching.size)
     }
 }

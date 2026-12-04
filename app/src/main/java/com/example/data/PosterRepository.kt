@@ -10,6 +10,8 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import com.example.model.AppLanguage
+import com.example.model.CategoryCollection
+import com.example.model.MediaCategory
 import com.example.model.PosterCard
 import com.example.model.PosterSettings
 import com.example.model.RotationSpeed
@@ -45,6 +47,8 @@ class PosterRepository(private val context: Context) {
     }
 
     data class PersistedState(
+        val activeCategory: MediaCategory,
+        val categories: Map<MediaCategory, CategoryCollection>,
         val favorites: List<PosterCard>,
         val watching: List<PosterCard>,
         val favoritesCenterIndex: Int,
@@ -59,21 +63,52 @@ class PosterRepository(private val context: Context) {
                 defaultState()
             } else {
                 val root = JSONObject(raw)
-                val favorites = parseCards(root.optJSONArray("favorites"))
-                    .filterNot { it.isPlaceholder }
-                val watching = parseCards(root.optJSONArray("watching"))
                 val settings = parseSettings(root.optJSONObject("settings"))
-                val favIdx = if (favorites.isEmpty()) 0 else {
-                    root.optInt("favoritesCenterIndex", 0).coerceIn(0, favorites.lastIndex)
+                val activeCategory = runCatching {
+                    MediaCategory.valueOf(root.optString("activeCategory", MediaCategory.ANIME.name))
+                }.getOrDefault(MediaCategory.ANIME)
+
+                val categoriesObj = root.optJSONObject("categories")
+                val categoryMap = linkedMapOf<MediaCategory, CategoryCollection>()
+                if (categoriesObj != null) {
+                    MediaCategory.entries.forEach { category ->
+                        val catJson = categoriesObj.optJSONObject(category.name)
+                        categoryMap[category] = if (catJson != null) {
+                            parseCategoryCollection(catJson)
+                        } else {
+                            defaultCategoryCollection()
+                        }
+                    }
+                } else {
+                    // Migrate legacy single-collection state into Option 1 (Anime) so existing cards are preserved
+                    val legacyFavs = parseCards(root.optJSONArray("favorites"))
+                        .filterNot { it.isPlaceholder }
+                    val legacyWatch = parseCards(root.optJSONArray("watching"))
+                    val legacyFavIdx = if (legacyFavs.isEmpty()) 0 else {
+                        root.optInt("favoritesCenterIndex", 0).coerceIn(0, legacyFavs.lastIndex)
+                    }
+                    val legacyWatchIdx = if (legacyWatch.isEmpty()) 0 else {
+                        root.optInt("watchingCenterIndex", 0).coerceIn(0, legacyWatch.lastIndex)
+                    }
+                    categoryMap[MediaCategory.ANIME] = CategoryCollection(
+                        favorites = legacyFavs,
+                        watching = legacyWatch,
+                        favoritesCenterIndex = legacyFavIdx,
+                        watchingCenterIndex = legacyWatchIdx
+                    )
+                    MediaCategory.entries.filter { it != MediaCategory.ANIME }.forEach { category ->
+                        categoryMap[category] = defaultCategoryCollection()
+                    }
                 }
-                val watchIdx = if (watching.isEmpty()) 0 else {
-                    root.optInt("watchingCenterIndex", 0).coerceIn(0, watching.size - 1)
-                }
+
+                val activeCollection = categoryMap[activeCategory] ?: defaultCategoryCollection()
                 PersistedState(
-                    favorites = favorites,
-                    watching = watching,
-                    favoritesCenterIndex = favIdx,
-                    watchingCenterIndex = watchIdx,
+                    activeCategory = activeCategory,
+                    categories = categoryMap,
+                    favorites = activeCollection.favorites,
+                    watching = activeCollection.watching,
+                    favoritesCenterIndex = activeCollection.favoritesCenterIndex,
+                    watchingCenterIndex = activeCollection.watchingCenterIndex,
                     settings = settings
                 )
             }
@@ -83,18 +118,25 @@ class PosterRepository(private val context: Context) {
     }
 
     fun saveState(
-        favorites: List<PosterCard>,
-        watching: List<PosterCard>,
-        favoritesCenterIndex: Int,
-        watchingCenterIndex: Int,
+        activeCategory: MediaCategory,
+        categories: Map<MediaCategory, CategoryCollection>,
         settings: PosterSettings
     ) {
         try {
+            val activeCollection = categories[activeCategory] ?: CategoryCollection()
+            val categoriesJson = JSONObject().apply {
+                MediaCategory.entries.forEach { category ->
+                    val col = categories[category] ?: defaultCategoryCollection()
+                    put(category.name, serializeCategoryCollection(col))
+                }
+            }
             val root = JSONObject().apply {
-                put("favorites", serializeCards(favorites))
-                put("watching", serializeCards(watching))
-                put("favoritesCenterIndex", favoritesCenterIndex)
-                put("watchingCenterIndex", watchingCenterIndex)
+                put("activeCategory", activeCategory.name)
+                put("categories", categoriesJson)
+                put("favorites", serializeCards(activeCollection.favorites))
+                put("watching", serializeCards(activeCollection.watching))
+                put("favoritesCenterIndex", activeCollection.favoritesCenterIndex)
+                put("watchingCenterIndex", activeCollection.watchingCenterIndex)
                 put("settings", serializeSettings(settings))
             }
             prefs.edit().putString(KEY_STATE, root.toString()).apply()
@@ -151,22 +193,22 @@ class PosterRepository(private val context: Context) {
     }
 
     /**
-     * Deletes image files in internal storage that are no longer referenced by any card or setting.
+     * Deletes image files in internal storage that are no longer referenced by any category card.
      */
     suspend fun pruneUnusedImages(
-        favorites: List<PosterCard>,
-        watching: List<PosterCard>,
-        settings: PosterSettings
+        categories: Map<MediaCategory, CategoryCollection>
     ) = withContext(Dispatchers.IO) {
         try {
             val activePaths = buildSet {
-                favorites.forEach { card ->
-                    card.frontPath?.let(::add)
-                    card.backPath?.let(::add)
-                }
-                watching.forEach { card ->
-                    card.frontPath?.let(::add)
-                    card.backPath?.let(::add)
+                categories.values.forEach { collection ->
+                    collection.favorites.forEach { card ->
+                        card.frontPath?.let(::add)
+                        card.backPath?.let(::add)
+                    }
+                    collection.watching.forEach { card ->
+                        card.frontPath?.let(::add)
+                        card.backPath?.let(::add)
+                    }
                 }
             }
             postersDir.listFiles()?.forEach { file ->
@@ -180,15 +222,17 @@ class PosterRepository(private val context: Context) {
     }
 
     /**
-     * Exports all cards (Favorites + Watching), their front/back image files, and custom
-     * section backgrounds into a portable, version-independent ZIP backup at [destinationUri].
+     * Exports all cards (across Anime/Series/Movie categories or provided lists) and their
+     * front/back image files into a portable ZIP backup at [destinationUri].
      * Returns the total number of exported cards, or -1 if export failed.
      */
     suspend fun exportBackup(
         destinationUri: Uri,
         favorites: List<PosterCard>,
         watching: List<PosterCard>,
-        settings: PosterSettings
+        settings: PosterSettings,
+        activeCategory: MediaCategory = MediaCategory.ANIME,
+        categories: Map<MediaCategory, CategoryCollection>? = null
     ): Int = withContext(Dispatchers.IO) {
         try {
             val imageMap = linkedMapOf<String, String>() // localPath -> archiveEntryName
@@ -215,12 +259,34 @@ class PosterRepository(private val context: Context) {
                 return array
             }
 
+            val categoriesJson = JSONObject()
+            var totalExported = 0
+            if (categories != null && categories.isNotEmpty()) {
+                MediaCategory.entries.forEach { cat ->
+                    val col = categories[cat] ?: CategoryCollection()
+                    totalExported += col.favorites.count { !it.isPlaceholder } + col.watching.size
+                    categoriesJson.put(
+                        cat.name,
+                        JSONObject().apply {
+                            put("favorites", serializeBackupCards(col.favorites))
+                            put("watching", serializeBackupCards(col.watching))
+                        }
+                    )
+                }
+            } else {
+                totalExported = favorites.count { !it.isPlaceholder } + watching.size
+            }
+
             val manifest = JSONObject().apply {
                 put("format", BACKUP_FORMAT)
-                put("schemaVersion", BACKUP_SCHEMA_VERSION)
+                put("schemaVersion", if (categories != null) 2 else BACKUP_SCHEMA_VERSION)
                 put("exportedAt", System.currentTimeMillis())
+                put("activeCategory", activeCategory.name)
                 put("favorites", serializeBackupCards(favorites))
                 put("watching", serializeBackupCards(watching))
+                if (categoriesJson.length() > 0) {
+                    put("categories", categoriesJson)
+                }
             }
 
             val outputStream = context.contentResolver.openOutputStream(destinationUri)
@@ -249,7 +315,7 @@ class PosterRepository(private val context: Context) {
                 zip.finish()
             }
 
-            favorites.count { !it.isPlaceholder } + watching.size
+            totalExported
         } catch (_: Exception) {
             -1
         }
@@ -257,7 +323,8 @@ class PosterRepository(private val context: Context) {
 
     data class ImportedBackup(
         val favorites: List<PosterCard>,
-        val watching: List<PosterCard>
+        val watching: List<PosterCard>,
+        val categories: Map<MediaCategory, CategoryCollection>? = null
     )
 
     /**
@@ -336,10 +403,29 @@ class PosterRepository(private val context: Context) {
 
             val importedFavorites = parseBackupCards(root.optJSONArray("favorites"))
             val importedWatching = parseBackupCards(root.optJSONArray("watching"))
+            val categoriesJson = root.optJSONObject("categories")
+            val importedCategories = if (categoriesJson != null) {
+                linkedMapOf<MediaCategory, CategoryCollection>().apply {
+                    MediaCategory.entries.forEach { cat ->
+                        val catJson = categoriesJson.optJSONObject(cat.name)
+                        this[cat] = if (catJson != null) {
+                            CategoryCollection(
+                                favorites = parseBackupCards(catJson.optJSONArray("favorites")),
+                                watching = parseBackupCards(catJson.optJSONArray("watching"))
+                            )
+                        } else {
+                            CategoryCollection()
+                        }
+                    }
+                }
+            } else {
+                null
+            }
 
             ImportedBackup(
                 favorites = importedFavorites,
-                watching = importedWatching
+                watching = importedWatching,
+                categories = importedCategories
             )
         } catch (_: Exception) {
             extractedImages.values.forEach { runCatching { File(it).delete() } }
@@ -383,17 +469,54 @@ class PosterRepository(private val context: Context) {
         return inSampleSize
     }
 
-    private fun defaultState(): PersistedState {
-        val initialWatching = List(INITIAL_WATCHING_CARDS) {
-            PosterCard(isPlaceholder = false)
-        }
-        return PersistedState(
+    private fun defaultCategoryCollection(): CategoryCollection {
+        return CategoryCollection(
             favorites = emptyList(),
-            watching = initialWatching,
+            watching = List(INITIAL_WATCHING_CARDS) { PosterCard(isPlaceholder = false) },
             favoritesCenterIndex = 0,
-            watchingCenterIndex = 0,
+            watchingCenterIndex = 0
+        )
+    }
+
+    private fun defaultState(): PersistedState {
+        val categoryMap = MediaCategory.entries.associateWith { defaultCategoryCollection() }
+        val activeCollection = categoryMap.getValue(MediaCategory.ANIME)
+        return PersistedState(
+            activeCategory = MediaCategory.ANIME,
+            categories = categoryMap,
+            favorites = activeCollection.favorites,
+            watching = activeCollection.watching,
+            favoritesCenterIndex = activeCollection.favoritesCenterIndex,
+            watchingCenterIndex = activeCollection.watchingCenterIndex,
             settings = PosterSettings()
         )
+    }
+
+    private fun parseCategoryCollection(obj: JSONObject): CategoryCollection {
+        val favorites = parseCards(obj.optJSONArray("favorites"))
+            .filterNot { it.isPlaceholder }
+        val watching = parseCards(obj.optJSONArray("watching"))
+        val favIdx = if (favorites.isEmpty()) 0 else {
+            obj.optInt("favoritesCenterIndex", 0).coerceIn(0, favorites.lastIndex)
+        }
+        val watchIdx = if (watching.isEmpty()) 0 else {
+            obj.optInt("watchingCenterIndex", 0).coerceIn(0, watching.lastIndex)
+        }
+        return CategoryCollection(
+            favorites = favorites,
+            watching = watching,
+            favoritesCenterIndex = favIdx,
+            watchingCenterIndex = watchIdx
+        )
+    }
+
+    private fun serializeCategoryCollection(col: CategoryCollection): JSONObject {
+        return JSONObject().apply {
+            put("favorites", serializeCards(col.favorites))
+            put("watching", serializeCards(col.watching))
+            put("favoritesCenterIndex", col.favoritesCenterIndex)
+            put("watchingCenterIndex", col.watchingCenterIndex)
+        }
     }
 
     private fun parseCards(array: JSONArray?): List<PosterCard> {

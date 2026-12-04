@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -14,8 +15,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -56,8 +59,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -73,6 +74,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.model.AppLanguage
+import com.example.model.MediaCategory
 import com.example.ui.components.Carousel
 import com.example.ui.components.CarouselStyle
 import com.example.ui.components.SettingsSheet
@@ -137,6 +139,10 @@ fun PosterBoxScreen(
         }
     }
 
+    BackHandler(enabled = uiState.isCategoryMenuOpen && !uiState.isSettingsOpen) {
+        viewModel.closeCategoryMenu()
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -156,8 +162,11 @@ fun PosterBoxScreen(
             // 1. HEADER
             Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                 PosterBoxHeader(
-                    realFavoritesCount = uiState.realFavoritesCount,
-                    watchingCount = uiState.watching.size
+                    activeCategory = uiState.activeCategory,
+                    isMenuOpen = uiState.isCategoryMenuOpen,
+                    reducedMotion = reducedMotion,
+                    onToggleMenu = viewModel::toggleCategoryMenu,
+                    onSelectCategory = viewModel::selectCategory
                 )
             }
 
@@ -431,84 +440,141 @@ fun PosterBoxScreen(
 
 @Composable
 private fun PosterBoxHeader(
-    realFavoritesCount: Int,
-    watchingCount: Int
+    activeCategory: MediaCategory,
+    isMenuOpen: Boolean,
+    reducedMotion: Boolean,
+    onToggleMenu: () -> Unit,
+    onSelectCategory: (MediaCategory) -> Unit
 ) {
-    val favCd = stringResource(R.string.cd_favorites_count, realFavoritesCount)
-    val watchCd = stringResource(R.string.cd_watching_count, watchingCount)
+    val menuToggleCd = stringResource(R.string.cd_toggle_category_menu)
+    val myExpBgColor by animateColorAsState(
+        targetValue = if (isMenuOpen) DeepGreen.copy(alpha = 0.55f) else GlassPanel,
+        label = "my_exp_bg"
+    )
+    val myExpBorderColor by animateColorAsState(
+        targetValue = if (isMenuOpen) AccentGreen.copy(alpha = 0.78f) else AccentGreen.copy(alpha = 0.35f),
+        label = "my_exp_border"
+    )
 
     Row(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(
-            text = stringResource(R.string.app_name),
-            style = MaterialTheme.typography.headlineSmall,
-            color = CrispText
-        )
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Box(
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clip(CircleShape)
+                .clickable(onClick = onToggleMenu)
+                .semantics { contentDescription = menuToggleCd }
+                .testTag("my_exp_menu_button"),
+            contentAlignment = Alignment.CenterStart
         ) {
-            HeaderCounterChip(
-                icon = Icons.Rounded.Star,
-                count = realFavoritesCount,
-                description = favCd,
-                testTag = "favorites_counter_chip"
-            )
-            HeaderCounterChip(
-                painter = painterResource(R.drawable.ic_movie),
-                count = watchingCount,
-                description = watchCd,
-                testTag = "watching_counter_chip"
-            )
+            Box(
+                modifier = Modifier
+                    .height(38.dp)
+                    .clip(CircleShape)
+                    .background(myExpBgColor)
+                    .border(1.dp, myExpBorderColor, CircleShape)
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = CrispText,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = isMenuOpen,
+            modifier = Modifier.weight(1f),
+            enter = if (reducedMotion) fadeIn() else (expandHorizontally(expandFrom = Alignment.Start) + fadeIn()),
+            exit = if (reducedMotion) fadeOut() else (shrinkHorizontally(shrinkTowards = Alignment.Start) + fadeOut())
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CategoryOptionButton(
+                    label = stringResource(R.string.category_anime),
+                    isSelected = activeCategory == MediaCategory.ANIME,
+                    testTag = "category_button_anime",
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelectCategory(MediaCategory.ANIME) }
+                )
+                CategoryOptionButton(
+                    label = stringResource(R.string.category_series),
+                    isSelected = activeCategory == MediaCategory.SERIES,
+                    testTag = "category_button_series",
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelectCategory(MediaCategory.SERIES) }
+                )
+                CategoryOptionButton(
+                    label = stringResource(R.string.category_movie),
+                    isSelected = activeCategory == MediaCategory.MOVIE,
+                    testTag = "category_button_movie",
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelectCategory(MediaCategory.MOVIE) }
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun HeaderCounterChip(
-    count: Int,
-    description: String,
+private fun CategoryOptionButton(
+    label: String,
+    isSelected: Boolean,
     testTag: String,
-    icon: ImageVector? = null,
-    painter: Painter? = null
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
+    val containerColor by animateColorAsState(
+        targetValue = if (isSelected) AccentGreen else GlassPanel,
+        label = "cat_bg_$testTag"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (isSelected) ObsidianBackground else CrispText,
+        label = "cat_text_$testTag"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isSelected) AccentGreen else AccentGreen.copy(alpha = 0.28f),
+        label = "cat_border_$testTag"
+    )
+
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
             .clip(CircleShape)
-            .background(GlassPanel)
-            .border(1.dp, AccentGreen.copy(alpha = 0.28f), CircleShape)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
-            .semantics { contentDescription = description }
+            .clickable(onClick = onClick)
             .testTag(testTag),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        contentAlignment = Alignment.Center
     ) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = AccentGreen,
-                modifier = Modifier.size(15.dp)
-            )
-        } else if (painter != null) {
-            Icon(
-                painter = painter,
-                contentDescription = null,
-                tint = AccentGreen,
-                modifier = Modifier.size(15.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(38.dp)
+                .clip(CircleShape)
+                .background(containerColor)
+                .border(1.dp, borderColor, CircleShape)
+                .padding(horizontal = 6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = textColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        Text(
-            text = count.toString(),
-            style = MaterialTheme.typography.labelLarge,
-            color = CrispText
-        )
     }
 }
 
