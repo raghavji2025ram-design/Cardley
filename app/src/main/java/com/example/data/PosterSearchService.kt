@@ -20,7 +20,7 @@ import kotlin.math.abs
  * Fetches strictly separated 2:3 portrait posters from public HTTPS APIs without requiring an API key:
  * - ANIME: Only Anime (Anime Series, Anime Movies, OVAs, ONAs, Specials) via AniList + Jikan fallback.
  * - SERIES: Only non-anime TV Series via TVmaze + AniList cross-filter to strip dubbed/untagged anime.
- * - MOVIE: Only non-anime feature Movies via iTunes Search (US + IN) + genre/studio/AniList cross-filter.
+ * - MOVIE: Only non-anime feature Movies via IMDb Suggestion CDN + iTunes Search (US + IN) + AniList cross-filter.
  */
 class PosterSearchService {
 
@@ -258,31 +258,47 @@ class PosterSearchService {
                 )
             }.getOrDefault(emptyList())
         }
+        val imdbDeferred = async {
+            runCatching { queryImdbRawMovies(query) }
+        }
+        val itunesUsDeferred = async {
+            runCatching { queryItunesRawMovies(query, "US") }
+        }
 
-        val usRaw = runCatching { queryItunesRawMovies(query, "US") }.getOrNull()
-        val inRaw = if (usRaw == null || usRaw.size < 10) {
-            runCatching { queryItunesRawMovies(query, "IN") }.getOrNull()
+        val imdbAttempt = imdbDeferred.await()
+        val itunesUsAttempt = itunesUsDeferred.await()
+        val imdbRaw = imdbAttempt.getOrNull().orEmpty()
+        val itunesUsRaw = itunesUsAttempt.getOrNull().orEmpty()
+
+        val itunesInAttempt = if (imdbRaw.size + itunesUsRaw.size < 8) {
+            runCatching { queryItunesRawMovies(query, "IN") }
         } else {
             null
         }
-        if (usRaw == null && inRaw == null) {
-            // Surface network error cleanly if both store lookups failed
-            queryItunesRawMovies(query, "US")
+        val itunesInRaw = itunesInAttempt?.getOrNull().orEmpty()
+
+        if (imdbAttempt.isFailure &&
+            itunesUsAttempt.isFailure &&
+            (itunesInAttempt == null || itunesInAttempt.isFailure)
+        ) {
+            throw (imdbAttempt.exceptionOrNull()
+                ?: itunesUsAttempt.exceptionOrNull()
+                ?: IllegalStateException("Movie search failed"))
         }
 
         val aniListMovies = aniListDeferred.await()
-        val combined = (usRaw.orEmpty() + inRaw.orEmpty())
         val seenKeys = HashSet<String>()
-        val results = ArrayList<PosterSearchResult>(combined.size)
+        val results = ArrayList<PosterSearchResult>(20)
 
-        for (candidate in combined) {
-            if (!isAllowedMovieItem(
-                    kind = candidate.kind,
-                    primaryGenreName = candidate.primaryGenre,
-                    artistName = candidate.artistName,
+        for (candidate in imdbRaw) {
+            if (!isAllowedImdbMovie(
+                    qid = candidate.qid,
+                    q = candidate.q,
                     title = candidate.title,
+                    castSubtitle = candidate.castSubtitle,
                     releaseYear = candidate.yearInt,
-                    description = candidate.description,
+                    width = candidate.width,
+                    height = candidate.height,
                     aniListAnimeMovies = aniListMovies
                 )
             ) {
@@ -294,7 +310,7 @@ class PosterSearchService {
                 val subtitle = if (candidate.yearStr != null) "Movie • ${candidate.yearStr}" else "Movie"
                 results.add(
                     PosterSearchResult(
-                        id = "itunes_${candidate.trackId}",
+                        id = "imdb_${candidate.imdbId}",
                         title = candidate.title,
                         subtitle = subtitle,
                         posterUrl = candidate.posterUrl,
@@ -302,9 +318,113 @@ class PosterSearchService {
                     )
                 )
             }
-            if (results.size >= 16) break
+            if (results.size >= 18) break
+        }
+
+        if (results.size < 18) {
+            for (candidate in (itunesUsRaw + itunesInRaw)) {
+                if (!isAllowedMovieItem(
+                        kind = candidate.kind,
+                        primaryGenreName = candidate.primaryGenre,
+                        artistName = candidate.artistName,
+                        title = candidate.title,
+                        releaseYear = candidate.yearInt,
+                        description = candidate.description,
+                        aniListAnimeMovies = aniListMovies
+                    )
+                ) {
+                    continue
+                }
+
+                val key = "${normalizeTitle(candidate.title)}_${candidate.yearStr ?: ""}"
+                if (seenKeys.add(key)) {
+                    val subtitle = if (candidate.yearStr != null) "Movie • ${candidate.yearStr}" else "Movie"
+                    results.add(
+                        PosterSearchResult(
+                            id = "itunes_${candidate.trackId}",
+                            title = candidate.title,
+                            subtitle = subtitle,
+                            posterUrl = candidate.posterUrl,
+                            category = MediaCategory.MOVIE
+                        )
+                    )
+                }
+                if (results.size >= 18) break
+            }
         }
         results
+    }
+
+    internal data class RawImdbMovie(
+        val imdbId: String,
+        val title: String,
+        val qid: String,
+        val q: String,
+        val castSubtitle: String,
+        val yearStr: String?,
+        val yearInt: Int?,
+        val width: Int,
+        val height: Int,
+        val posterUrl: String
+    )
+
+    private fun queryImdbRawMovies(query: String): List<RawImdbMovie> {
+        val cleaned = query.trim()
+            .lowercase()
+            .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+            .trim()
+            .replace(Regex("\\s+"), " ")
+            .ifBlank { query.trim().lowercase() }
+        val encodedPath = URLEncoder.encode(cleaned, "UTF-8").replace("+", "%20")
+        val url = "https://v3.sg.media-imdb.com/suggestion/x/$encodedPath.json?includeVideos=0"
+        val responseText = httpGet(url)
+        return parseImdbRawMovies(responseText)
+    }
+
+    internal fun parseImdbRawMovies(responseText: String): List<RawImdbMovie> {
+        val root = JSONObject(responseText)
+        val array = root.optJSONArray("d") ?: return emptyList()
+
+        val list = ArrayList<RawImdbMovie>(array.length())
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val imdbId = item.optString("id")
+            if (!imdbId.startsWith("tt")) continue
+
+            val imageObj = item.optJSONObject("i") ?: continue
+            val rawUrl = imageObj.optString("imageUrl")
+            val posterUrl = formatImdbPosterUrl(rawUrl)
+            if (!posterUrl.startsWith("https://")) continue
+
+            val title = item.optString("l").takeIf { it.isNotBlank() } ?: continue
+            val yearInt = item.optInt("y", 0).takeIf { it > 0 }
+            val yearStr = yearInt?.toString()
+                ?: item.optString("yr").takeIf { it.length >= 4 }?.substring(0, 4)?.takeIf { yr ->
+                    yr.all { it.isDigit() }
+                }
+
+            list.add(
+                RawImdbMovie(
+                    imdbId = imdbId,
+                    title = title,
+                    qid = item.optString("qid"),
+                    q = item.optString("q"),
+                    castSubtitle = item.optString("s"),
+                    yearStr = yearStr,
+                    yearInt = yearInt ?: yearStr?.toIntOrNull(),
+                    width = imageObj.optInt("width", 0),
+                    height = imageObj.optInt("height", 0),
+                    posterUrl = posterUrl
+                )
+            )
+        }
+        return list
+    }
+
+    internal fun formatImdbPosterUrl(rawUrl: String): String {
+        val httpsUrl = rawUrl.trim().replace("http://", "https://")
+        if (!httpsUrl.startsWith("https://")) return ""
+        return httpsUrl.replace(IMDB_IMAGE_SUFFIX_REGEX, "._V1_UX600_.")
     }
 
     private data class RawItunesMovie(
@@ -364,7 +484,7 @@ class PosterSearchService {
         val formatLiteral = formats.joinToString(", ")
         val graphqlQuery = """
             query (${'$'}search: String) {
-              Page(page: 1, perPage: 12) {
+              Page(page: 1, perPage: 18) {
                 media(
                   search: ${'$'}search,
                   type: ANIME,
@@ -372,6 +492,9 @@ class PosterSearchService {
                   sort: [SEARCH_MATCH, POPULARITY_DESC]
                 ) {
                   seasonYear
+                  startDate {
+                    year
+                  }
                   title {
                     english
                     romaji
@@ -397,11 +520,14 @@ class PosterSearchService {
             val titleObj = item.optJSONObject("title") ?: continue
             val eng = titleObj.optString("english").takeIf { it.isNotBlank() && it != "null" }
             val rom = titleObj.optString("romaji").takeIf { it.isNotBlank() && it != "null" }
+            val seasonYear = item.optInt("seasonYear", 0).takeIf { it > 0 }
+                ?: item.optJSONObject("startDate")?.optInt("year", 0)
+                ?: 0
             entries.add(
                 AniListTitleEntry(
                     englishNorm = eng?.let(::normalizeTitle)?.takeIf { it.isNotEmpty() },
                     romajiNorm = rom?.let(::normalizeTitle)?.takeIf { it.isNotEmpty() },
-                    seasonYear = item.optInt("seasonYear", 0)
+                    seasonYear = seasonYear
                 )
             )
         }
@@ -436,6 +562,54 @@ class PosterSearchService {
                 titleHit && yearClose
             }
             if (matchedAnime) return false
+        }
+        return true
+    }
+
+    internal fun isAllowedImdbMovie(
+        qid: String,
+        q: String,
+        title: String,
+        castSubtitle: String,
+        releaseYear: Int?,
+        width: Int,
+        height: Int,
+        aniListAnimeMovies: List<AniListTitleEntry>
+    ): Boolean {
+        val isMovieKind = qid.equals("movie", ignoreCase = true) ||
+            qid.equals("tvMovie", ignoreCase = true) ||
+            (qid.isBlank() && (q.equals("feature", ignoreCase = true) ||
+                q.equals("TV movie", ignoreCase = true) ||
+                q.equals("movie", ignoreCase = true)))
+        if (!isMovieKind) return false
+
+        // Reject landscape stills so only portrait 2:3-style movie posters appear
+        if (width > 0 && height > 0 && height <= width) {
+            return false
+        }
+
+        val combinedText = "$title $castSubtitle"
+        if (ANIME_WORD_REGEX.containsMatchIn(combinedText)) {
+            return false
+        }
+        val subtitleLower = castSubtitle.lowercase()
+        if (ANIME_CREATOR_KEYWORDS.any { it in subtitleLower }) {
+            return false
+        }
+
+        if (aniListAnimeMovies.isNotEmpty()) {
+            val normTitle = normalizeTitle(title)
+            val matchesAnimeMovie = aniListAnimeMovies.any { entry ->
+                val titleHit = titlesMatch(normTitle, entry.englishNorm) ||
+                    titlesMatch(normTitle, entry.romajiNorm)
+                if (!titleHit) return@any false
+                if (releaseYear != null && entry.seasonYear > 0) {
+                    abs(releaseYear - entry.seasonYear) <= 2
+                } else {
+                    entry.seasonYear > 0
+                }
+            }
+            if (matchesAnimeMovie) return false
         }
         return true
     }
@@ -505,12 +679,15 @@ class PosterSearchService {
             connectTimeout = 10_000
             readTimeout = 12_000
             setRequestProperty("Accept", "application/json")
+            setRequestProperty("Accept-Language", "en-US,en;q=0.9")
             setRequestProperty("User-Agent", USER_AGENT)
         }
         return try {
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val body = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+            val body = stream?.let {
+                BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { reader -> reader.readText() }
+            } ?: ""
             if (code !in 200..299) {
                 throw IllegalStateException("HTTP $code")
             }
@@ -537,7 +714,9 @@ class PosterSearchService {
             }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val body = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+            val body = stream?.let {
+                BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { reader -> reader.readText() }
+            } ?: ""
             if (code !in 200..299) {
                 throw IllegalStateException("HTTP $code")
             }
@@ -548,7 +727,9 @@ class PosterSearchService {
     }
 
     companion object {
-        private const val USER_AGENT = "MYEXP-Android/1.0"
+        private const val USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+        private val IMDB_IMAGE_SUFFIX_REGEX = Regex("\\._V1_[^.]*\\.")
         private val ANIME_WORD_REGEX = Regex("\\banime\\b", RegexOption.IGNORE_CASE)
         private val EXCLUDED_TV_TYPES = setOf(
             "News",

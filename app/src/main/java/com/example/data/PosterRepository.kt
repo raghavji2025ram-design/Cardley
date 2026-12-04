@@ -178,7 +178,10 @@ class PosterRepository(private val context: Context) {
             connection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 12_000
                 readTimeout = 15_000
-                setRequestProperty("User-Agent", "MYEXP-Android/1.0")
+                setRequestProperty(
+                    "User-Agent",
+                    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+                )
             }
             if (connection.responseCode !in 200..299) return@withContext null
             val bytes = connection.inputStream.use { input ->

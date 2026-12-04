@@ -19,6 +19,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -62,11 +63,13 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -94,6 +97,8 @@ import com.example.ui.theme.DeepGreen
 import com.example.ui.theme.GlassPanel
 import com.example.ui.theme.MutedGrey
 import com.example.ui.theme.ObsidianBackground
+import com.example.ui.theme.SilkLime
+import com.example.ui.theme.SilkPurple
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -501,18 +506,15 @@ private fun PosterBoxHeader(
 ) {
     val menuToggleCd = stringResource(R.string.cd_toggle_category_menu)
     val myExpInteractionSource = remember { MutableInteractionSource() }
-    val myExpBgColor by animateColorAsState(
-        targetValue = if (isMenuOpen) DeepGreen else AccentGreen,
-        label = "my_exp_bg"
-    )
-    val myExpTextColor by animateColorAsState(
-        targetValue = if (isMenuOpen) CrispText else ObsidianBackground,
-        label = "my_exp_text"
-    )
-    val myExpBorderColor by animateColorAsState(
-        targetValue = AccentGreen,
-        label = "my_exp_border"
-    )
+    val myExpBorderBrush = remember(isMenuOpen) {
+        Brush.horizontalGradient(
+            colors = if (isMenuOpen) {
+                listOf(SilkPurple, SilkLime)
+            } else {
+                listOf(SilkPurple.copy(alpha = 0.85f), SilkLime.copy(alpha = 0.85f))
+            }
+        )
+    }
 
     Row(
         modifier = Modifier
@@ -547,18 +549,45 @@ private fun PosterBoxHeader(
                 modifier = Modifier
                     .height(38.dp)
                     .clip(CircleShape)
-                    .background(myExpBgColor)
-                    .border(1.2.dp, myExpBorderColor, CircleShape)
-                    .indication(myExpInteractionSource, ripple())
-                    .padding(horizontal = 13.dp),
+                    .border(
+                        width = if (isMenuOpen) 1.6.dp else 1.2.dp,
+                        brush = myExpBorderBrush,
+                        shape = CircleShape
+                    )
+                    .indication(myExpInteractionSource, ripple()),
                 contentAlignment = Alignment.Center
             ) {
+                Image(
+                    painter = painterResource(R.drawable.my_exp_button_texture),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                0f to ObsidianBackground.copy(alpha = if (isMenuOpen) 0.36f else 0.12f),
+                                0.55f to ObsidianBackground.copy(alpha = if (isMenuOpen) 0.42f else 0.22f),
+                                1f to ObsidianBackground.copy(alpha = if (isMenuOpen) 0.46f else 0.32f)
+                            )
+                        )
+                )
                 Text(
                     text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = myExpTextColor,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        shadow = Shadow(
+                            color = ObsidianBackground.copy(alpha = 0.92f),
+                            offset = Offset(0f, 1.5f),
+                            blurRadius = 6f
+                        )
+                    ),
+                    color = CrispText,
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 14.dp)
                 )
             }
         }

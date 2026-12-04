@@ -352,4 +352,108 @@ class ExampleRobolectricTest {
             )
         )
     }
+
+    @Test
+    fun `imdb movie parser and filter keep portrait movies and drop tv series, stills, and anime`() {
+        val service = com.example.data.PosterSearchService()
+        val sampleJson = """
+            {
+              "d": [
+                {
+                  "id": "tt1375666",
+                  "l": "Inception",
+                  "q": "feature",
+                  "qid": "movie",
+                  "s": "Leonardo DiCaprio, Joseph Gordon-Levitt",
+                  "y": 2010,
+                  "i": {
+                    "height": 1200,
+                    "imageUrl": "https://m.media-amazon.com/images/M/test_poster._V1_.jpg",
+                    "width": 810
+                  }
+                },
+                {
+                  "id": "tt0903747",
+                  "l": "Breaking Bad",
+                  "q": "TV series",
+                  "qid": "tvSeries",
+                  "s": "Bryan Cranston, Aaron Paul",
+                  "y": 2008,
+                  "i": {
+                    "height": 1500,
+                    "imageUrl": "https://m.media-amazon.com/images/M/series_poster._V1_.jpg",
+                    "width": 1000
+                  }
+                },
+                {
+                  "id": "tt9999999",
+                  "l": "Landscape Still Movie",
+                  "q": "feature",
+                  "qid": "movie",
+                  "s": "Cast A, Cast B",
+                  "y": 2024,
+                  "i": {
+                    "height": 720,
+                    "imageUrl": "https://m.media-amazon.com/images/M/landscape._V1_.jpg",
+                    "width": 1280
+                  }
+                },
+                {
+                  "id": "tt5311514",
+                  "l": "Your Name.",
+                  "q": "feature",
+                  "qid": "movie",
+                  "s": "Ryunosuke Kamiki, Mone Kamishiraishi",
+                  "y": 2016,
+                  "i": {
+                    "height": 1500,
+                    "imageUrl": "https://m.media-amazon.com/images/M/your_name._V1_.jpg",
+                    "width": 1000
+                  }
+                },
+                {
+                  "id": "nm0000138",
+                  "l": "Leonardo DiCaprio",
+                  "q": "actor",
+                  "qid": "name",
+                  "i": {
+                    "height": 900,
+                    "imageUrl": "https://m.media-amazon.com/images/M/actor._V1_.jpg",
+                    "width": 600
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = service.parseImdbRawMovies(sampleJson)
+        assertEquals(4, parsed.size)
+        assertEquals(
+            "https://m.media-amazon.com/images/M/test_poster._V1_UX600_.jpg",
+            parsed.first().posterUrl
+        )
+
+        val aniListMovies = listOf(
+            com.example.data.PosterSearchService.AniListTitleEntry(
+                englishNorm = "yourname",
+                romajiNorm = "kiminonawa",
+                seasonYear = 2016
+            )
+        )
+
+        val allowed = parsed.filter { item ->
+            service.isAllowedImdbMovie(
+                qid = item.qid,
+                q = item.q,
+                title = item.title,
+                castSubtitle = item.castSubtitle,
+                releaseYear = item.yearInt,
+                width = item.width,
+                height = item.height,
+                aniListAnimeMovies = aniListMovies
+            )
+        }
+        assertEquals(1, allowed.size)
+        assertEquals("Inception", allowed.first().title)
+    }
 }
