@@ -60,6 +60,7 @@ fun Carousel(
     reducedMotion: Boolean,
     testTagPrefix: String,
     onSelectIndex: (Int) -> Unit,
+    onSwipeSelectIndex: (Int) -> Unit = onSelectIndex,
     onFlipCenter: () -> Unit,
     onInteractionChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -84,9 +85,9 @@ fun Carousel(
                     onDragEnd = {
                         if (cards.size > 1) {
                             if (dragDeltaPx < -swipeThresholdPx) {
-                                onSelectIndex((safeCenterIndex + 1) % cards.size)
+                                onSwipeSelectIndex((safeCenterIndex + 1) % cards.size)
                             } else if (dragDeltaPx > swipeThresholdPx) {
-                                onSelectIndex((safeCenterIndex - 1 + cards.size) % cards.size)
+                                onSwipeSelectIndex((safeCenterIndex - 1 + cards.size) % cards.size)
                             }
                         }
                         dragDeltaPx = 0f

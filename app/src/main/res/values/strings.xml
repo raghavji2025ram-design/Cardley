@@ -42,6 +42,8 @@
     <string name="speed_fast">Fast (1.8s)</string>
     <string name="settings_side_blur">Side cards blur</string>
     <string name="settings_glow_rotation">Background glow rotation</string>
+    <string name="settings_sound_effects">Card sound effects</string>
+    <string name="settings_sound_effects_hi">Card sound effects (Aawaz)</string>
     <string name="settings_watching_size">Watching card size</string>
     <string name="size_small">Small</string>
     <string name="size_medium">Medium</string>
@@ -69,4 +71,31 @@
     <string name="toast_import_success_hi">Cards import ho gaye (%1$d cards)</string>
     <string name="toast_import_failed">Invalid backup file</string>
     <string name="toast_import_failed_hi">Galat ya kharab backup file hai</string>
+
+    <!-- Poster Search Prototype -->
+    <string name="action_search">Search</string>
+    <string name="cd_open_search">Search posters online</string>
+    <string name="cd_pick_gallery_photo">Choose photo from gallery</string>
+    <string name="cd_close_search">Close search</string>
+    <string name="cd_clear_search">Clear search text</string>
+    <string name="search_title">Search Posters</string>
+    <string name="search_title_hi">Poster Search</string>
+    <string name="search_hint">Search anime, series or movie...</string>
+    <string name="search_hint_hi">Anime, series ya movie ka naam likho...</string>
+    <string name="search_idle_prompt">Type a title above to find 2:3 posters and swipe to add to Watching.</string>
+    <string name="search_idle_prompt_hi">Upar naam likh ke search karo aur card swipe karke Watching me jodo.</string>
+    <string name="search_empty_results">No 2:3 posters found. Try another name.</string>
+    <string name="search_empty_results_hi">Koi poster nahi mila. Dusra naam try karo.</string>
+    <string name="search_error">Could not reach internet. Check connection and retry.</string>
+    <string name="search_error_hi">Internet connect nahi ho paya. Dobara try karo.</string>
+    <string name="search_retry">Retry</string>
+    <string name="swipe_watching_prompt">Swipe to Watching</string>
+    <string name="swipe_watching_prompt_hi">Watching me jodo</string>
+    <string name="swipe_watching_adding">Adding...</string>
+    <string name="swipe_watching_added">Added!</string>
+    <string name="swipe_watching_added_hi">Jud gaya!</string>
+    <string name="toast_added_to_watching">Added to Watching</string>
+    <string name="toast_added_to_watching_hi">Watching me add ho gaya</string>
+    <string name="toast_poster_download_failed">Could not download poster</string>
+    <string name="toast_poster_download_failed_hi">Poster download nahi ho paya</string>
 </resources>

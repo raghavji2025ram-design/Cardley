@@ -122,6 +122,7 @@ class ExampleRobolectricTest {
         vm1.setWatchingCardSize(WatchingCardSize.LARGE)
         vm1.setSideCardsBlur(false)
         vm1.setGlowRotation(false)
+        vm1.setSoundEffects(false)
 
         viewModelStore.clear()
         viewModelStore = ViewModelStore()
@@ -133,6 +134,7 @@ class ExampleRobolectricTest {
         assertEquals(WatchingCardSize.LARGE, settings.watchingCardSize)
         assertFalse(settings.sideCardsBlur)
         assertFalse(settings.glowRotation)
+        assertFalse(settings.soundEffects)
     }
 
     @Test
@@ -237,5 +239,28 @@ class ExampleRobolectricTest {
         vm2.selectCategory(MediaCategory.ANIME)
         assertEquals(1, vm2.uiState.value.realFavoritesCount)
         assertEquals(5, vm2.uiState.value.watching.size)
+    }
+
+    @Test
+    fun `search opens with active category, switches tabs, and resets to idle on clear`() {
+        val vm = createViewModel()
+        vm.selectCategory(MediaCategory.SERIES)
+        vm.toggleCategoryMenu()
+        assertTrue(vm.uiState.value.isCategoryMenuOpen)
+
+        vm.openSearch()
+        assertTrue(vm.uiState.value.isSearchOpen)
+        assertFalse(vm.uiState.value.isCategoryMenuOpen)
+        assertEquals(MediaCategory.SERIES, vm.uiState.value.searchCategory)
+        assertEquals(com.example.model.SearchResultsState.Idle, vm.uiState.value.searchResultsState)
+
+        vm.setSearchCategory(MediaCategory.MOVIE)
+        assertEquals(MediaCategory.MOVIE, vm.uiState.value.searchCategory)
+
+        vm.onSearchQueryChange("   ")
+        assertEquals(com.example.model.SearchResultsState.Idle, vm.uiState.value.searchResultsState)
+
+        vm.closeSearch()
+        assertFalse(vm.uiState.value.isSearchOpen)
     }
 }

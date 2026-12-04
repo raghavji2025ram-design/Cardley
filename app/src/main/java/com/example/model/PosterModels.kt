@@ -42,6 +42,7 @@ data class PosterSettings(
     val rotationSpeed: RotationSpeed = RotationSpeed.NORMAL,
     val sideCardsBlur: Boolean = true,
     val glowRotation: Boolean = true,
+    val soundEffects: Boolean = true,
     val watchingCardSize: WatchingCardSize = WatchingCardSize.MEDIUM
 )
 
@@ -63,9 +64,31 @@ data class CategoryCollection(
     val watchingCenterIndex: Int = 0
 )
 
+data class PosterSearchResult(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val posterUrl: String,
+    val category: MediaCategory
+)
+
+sealed interface SearchResultsState {
+    data object Idle : SearchResultsState
+    data object Loading : SearchResultsState
+    data class Success(val items: List<PosterSearchResult>) : SearchResultsState
+    data object Empty : SearchResultsState
+    data object Error : SearchResultsState
+}
+
 data class PosterBoxUiState(
     val activeCategory: MediaCategory = MediaCategory.ANIME,
     val isCategoryMenuOpen: Boolean = false,
+    val isSearchOpen: Boolean = false,
+    val searchCategory: MediaCategory = MediaCategory.ANIME,
+    val searchQuery: String = "",
+    val searchResultsState: SearchResultsState = SearchResultsState.Idle,
+    val addedSearchIds: Set<String> = emptySet(),
+    val addingSearchIds: Set<String> = emptySet(),
     val categories: Map<MediaCategory, CategoryCollection> = emptyMap(),
     val favorites: List<PosterCard> = emptyList(),
     val watching: List<PosterCard> = emptyList(),

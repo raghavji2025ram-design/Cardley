@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
@@ -85,6 +86,7 @@ import com.example.model.AppLanguage
 import com.example.model.MediaCategory
 import com.example.ui.components.Carousel
 import com.example.ui.components.CarouselStyle
+import com.example.ui.components.PosterSearchSheet
 import com.example.ui.components.SettingsSheet
 import com.example.ui.components.SwipeToFavorite
 import com.example.ui.theme.AccentGreen
@@ -128,6 +130,7 @@ fun PosterBoxScreen(
     ) { uri ->
         if (uri != null) {
             viewModel.addPhotoToCurrentWatching(uri)
+            viewModel.closeSearch()
         }
     }
 
@@ -152,7 +155,7 @@ fun PosterBoxScreen(
     var rootOriginInWindow by remember { mutableStateOf(Offset.Zero) }
     var headerBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
 
-    BackHandler(enabled = uiState.isCategoryMenuOpen && !uiState.isSettingsOpen) {
+    BackHandler(enabled = uiState.isCategoryMenuOpen && !uiState.isSettingsOpen && !uiState.isSearchOpen) {
         viewModel.closeCategoryMenu()
     }
 
@@ -163,8 +166,8 @@ fun PosterBoxScreen(
             .onGloballyPositioned { coords ->
                 rootOriginInWindow = coords.positionInRoot()
             }
-            .pointerInput(uiState.isCategoryMenuOpen, uiState.isSettingsOpen) {
-                if (uiState.isCategoryMenuOpen && !uiState.isSettingsOpen) {
+            .pointerInput(uiState.isCategoryMenuOpen, uiState.isSettingsOpen, uiState.isSearchOpen) {
+                if (uiState.isCategoryMenuOpen && !uiState.isSettingsOpen && !uiState.isSearchOpen) {
                     awaitPointerEventScope {
                         while (currentEvent.changes.any { it.pressed }) {
                             awaitPointerEvent(PointerEventPass.Initial)
@@ -328,7 +331,8 @@ fun PosterBoxScreen(
                             defaultBackgroundResId = R.drawable.favorite_card_default_bg,
                             reducedMotion = reducedMotion,
                             testTagPrefix = "favorites",
-                            onSelectIndex = viewModel::selectFavoritesIndex,
+                            onSelectIndex = { viewModel.selectFavoritesIndex(it) },
+                            onSwipeSelectIndex = { viewModel.selectFavoritesIndex(it, fromSwipe = true) },
                             onFlipCenter = viewModel::toggleFavoritesCenterFlip,
                             onInteractionChange = viewModel::setFavoritesUserTouching
                         )
@@ -348,7 +352,7 @@ fun PosterBoxScreen(
                             count = uiState.favorites.size,
                             activeIndex = uiState.favoritesCenterIndex,
                             reducedMotion = reducedMotion,
-                            onDotClick = viewModel::selectFavoritesIndex
+                            onDotClick = { viewModel.selectFavoritesIndex(it) }
                         )
                     }
                 }
@@ -414,7 +418,8 @@ fun PosterBoxScreen(
                             defaultBackgroundResId = R.drawable.watching_card_default_bg,
                             reducedMotion = reducedMotion,
                             testTagPrefix = "watching",
-                            onSelectIndex = viewModel::selectWatchingIndex,
+                            onSelectIndex = { viewModel.selectWatchingIndex(it) },
+                            onSwipeSelectIndex = { viewModel.selectWatchingIndex(it, fromSwipe = true) },
                             onFlipCenter = viewModel::toggleWatchingCenterFlip,
                             centerFrontOverlay = { card, cardWidth ->
                                 SwipeToFavorite(
@@ -440,11 +445,7 @@ fun PosterBoxScreen(
             Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                 BottomPillBar(
                     onRemoveClick = viewModel::removeCenterWatchingCard,
-                    onAddPhotoClick = {
-                        photoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
+                    onPlusSearchClick = viewModel::openSearch,
                     onSettingsClick = viewModel::openSettings
                 )
             }
@@ -470,6 +471,7 @@ fun PosterBoxScreen(
             onRotationSpeedChange = viewModel::setRotationSpeed,
             onSideCardsBlurChange = viewModel::setSideCardsBlur,
             onGlowRotationChange = viewModel::setGlowRotation,
+            onSoundEffectsChange = viewModel::setSoundEffects,
             onWatchingCardSizeChange = viewModel::setWatchingCardSize,
             onExportCards = {
                 val timestamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
@@ -477,6 +479,28 @@ fun PosterBoxScreen(
             },
             onImportCards = {
                 importBackupLauncher.launch(arrayOf("*/*"))
+            }
+        )
+
+        // Poster search prototype sheet
+        PosterSearchSheet(
+            isOpen = uiState.isSearchOpen,
+            isHinglish = isHinglish,
+            searchCategory = uiState.searchCategory,
+            searchQuery = uiState.searchQuery,
+            resultsState = uiState.searchResultsState,
+            addedIds = uiState.addedSearchIds,
+            addingIds = uiState.addingSearchIds,
+            reducedMotion = reducedMotion,
+            onDismiss = viewModel::closeSearch,
+            onCategoryChange = viewModel::setSearchCategory,
+            onQueryChange = viewModel::onSearchQueryChange,
+            onSubmitSearch = viewModel::submitSearch,
+            onAddPosterToWatching = viewModel::addSearchPosterToWatching,
+            onPickGalleryPhoto = {
+                photoPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
             }
         )
     }
@@ -797,7 +821,7 @@ private fun WatchingEmptyState(message: String) {
 @Composable
 private fun BottomPillBar(
     onRemoveClick: () -> Unit,
-    onAddPhotoClick: () -> Unit,
+    onPlusSearchClick: () -> Unit,
     onSettingsClick: () -> Unit
 ) {
     Row(
@@ -838,32 +862,22 @@ private fun BottomPillBar(
             )
         }
 
-        // Middle "Photo" button (solid AccentGreen with dark icon/text)
-        Row(
+        // Middle "+" button (solid AccentGreen pill opening Search)
+        Box(
             modifier = Modifier
-                .weight(1.15f)
+                .weight(0.88f)
                 .height(48.dp)
                 .clip(CircleShape)
                 .background(AccentGreen)
-                .clickable(onClick = onAddPhotoClick)
-                .padding(horizontal = 10.dp)
-                .testTag("bottom_add_photo_button"),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+                .clickable(onClick = onPlusSearchClick)
+                .testTag("bottom_add_search_button"),
+            contentAlignment = Alignment.Center
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_photo),
-                contentDescription = null,
+                imageVector = Icons.Rounded.Add,
+                contentDescription = stringResource(R.string.cd_open_search),
                 tint = ObsidianBackground,
-                modifier = Modifier.size(19.dp)
-            )
-            Spacer(modifier = Modifier.width(5.dp))
-            Text(
-                text = stringResource(R.string.action_add_photo),
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = ObsidianBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                modifier = Modifier.size(28.dp)
             )
         }
 

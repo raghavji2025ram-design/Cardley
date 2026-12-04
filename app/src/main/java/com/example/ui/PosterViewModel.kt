@@ -6,14 +6,18 @@ import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
+import com.example.audio.CardSoundPlayer
 import com.example.data.PosterRepository
+import com.example.data.PosterSearchService
 import com.example.model.AppLanguage
 import com.example.model.CategoryCollection
 import com.example.model.MediaCategory
 import com.example.model.PosterBoxUiState
 import com.example.model.PosterCard
+import com.example.model.PosterSearchResult
 import com.example.model.PosterSettings
 import com.example.model.RotationSpeed
+import com.example.model.SearchResultsState
 import com.example.model.ToastData
 import com.example.model.WatchingCardSize
 import kotlinx.coroutines.Job
@@ -31,11 +35,14 @@ import kotlinx.coroutines.launch
 class PosterViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = PosterRepository(application.applicationContext)
+    private val searchService = PosterSearchService()
+    private val soundPlayer = CardSoundPlayer(application.applicationContext)
 
     private val _uiState = MutableStateFlow(PosterBoxUiState())
     val uiState: StateFlow<PosterBoxUiState> = _uiState.asStateFlow()
 
     private var toastJob: Job? = null
+    private var searchJob: Job? = null
 
     init {
         val loaded = repository.loadState()
@@ -61,10 +68,14 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 val shouldRotate = latest.settings.favoritesAutoRotate &&
                     !latest.isFavoritesUserTouching &&
                     !latest.isSettingsOpen &&
+                    !latest.isSearchOpen &&
                     !latest.isFavoritesCenterFlipped &&
                     latest.favorites.size > 1
                 if (shouldRotate) {
-                    selectFavoritesIndex((latest.favoritesCenterIndex + 1) % latest.favorites.size)
+                    selectFavoritesIndex(
+                        index = (latest.favoritesCenterIndex + 1) % latest.favorites.size,
+                        playSound = false
+                    )
                 }
             }
         }
@@ -90,8 +101,10 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun selectCategory(category: MediaCategory) {
+        var didChange = false
         _uiState.update { state ->
             if (state.activeCategory == category) return@update state
+            didChange = true
             val syncedCategories = state.categories.toMutableMap().apply {
                 this[state.activeCategory] = CategoryCollection(
                     favorites = state.favorites,
@@ -112,47 +125,84 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 isWatchingCenterFlipped = false
             )
         }
-        persistCurrentState()
+        if (didChange) {
+            playShuffleIfEnabled()
+            persistCurrentState()
+        }
     }
 
-    fun selectFavoritesIndex(index: Int) {
+    fun selectFavoritesIndex(
+        index: Int,
+        playSound: Boolean = true,
+        fromSwipe: Boolean = false
+    ) {
+        var didChange = false
         _uiState.update { state ->
             if (state.favorites.isEmpty()) return@update state
             val safeIndex = ((index % state.favorites.size) + state.favorites.size) % state.favorites.size
             if (safeIndex == state.favoritesCenterIndex) return@update state
+            didChange = true
             state.withActiveCollectionUpdated(
                 favoritesCenterIndex = safeIndex,
                 isFavoritesCenterFlipped = false
             )
         }
-        persistCurrentState()
+        if (didChange) {
+            if (playSound) {
+                if (fromSwipe) playSwipeIfEnabled() else playMoveIfEnabled()
+            }
+            persistCurrentState()
+        }
     }
 
-    fun selectWatchingIndex(index: Int) {
+    fun selectWatchingIndex(
+        index: Int,
+        playSound: Boolean = true,
+        fromSwipe: Boolean = false
+    ) {
+        var didChange = false
         _uiState.update { state ->
             if (state.watching.isEmpty()) return@update state
             val safeIndex = ((index % state.watching.size) + state.watching.size) % state.watching.size
             if (safeIndex == state.watchingCenterIndex) return@update state
+            didChange = true
             state.withActiveCollectionUpdated(
                 watchingCenterIndex = safeIndex,
                 isWatchingCenterFlipped = false
             )
         }
-        persistCurrentState()
+        if (didChange) {
+            if (playSound) {
+                if (fromSwipe) playSwipeIfEnabled() else playMoveIfEnabled()
+            }
+            persistCurrentState()
+        }
     }
 
     fun toggleFavoritesCenterFlip() {
+        var flipped = false
         _uiState.update { state ->
-            if (state.favorites.isEmpty()) state
-            else state.copy(isFavoritesCenterFlipped = !state.isFavoritesCenterFlipped)
+            if (state.favorites.isEmpty()) {
+                state
+            } else {
+                flipped = true
+                state.copy(isFavoritesCenterFlipped = !state.isFavoritesCenterFlipped)
+            }
         }
+        if (flipped) playFlipIfEnabled()
     }
 
     fun toggleWatchingCenterFlip() {
+        var flipped = false
         _uiState.update { state ->
-            if (state.watching.isEmpty()) state
-            else state.copy(isWatchingCenterFlipped = !state.isWatchingCenterFlipped)
+            if (state.watching.isEmpty()) {
+                state
+            } else {
+                flipped = true
+                state.copy(isWatchingCenterFlipped = !state.isWatchingCenterFlipped)
+            }
         }
+        if (flipped) playFlipIfEnabled()
     }
 
     fun setFavoritesUserTouching(touching: Boolean) {
@@ -167,6 +217,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         val currentState = _uiState.value
         val targetCategory = currentState.activeCategory
         val sourceCard = currentState.watching.find { it.id == cardId } ?: return
+        playSwipeIfEnabled()
 
         val favoriteCopy = PosterCard(
             frontPath = sourceCard.frontPath,
@@ -191,10 +242,12 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
 
         viewModelScope.launch {
             delay(600L)
+            var removed = false
             _uiState.update { state ->
                 val currentCol = state.collectionFor(targetCategory)
                 val idx = currentCol.watching.indexOfFirst { it.id == cardId }
                 if (idx == -1) return@update state
+                removed = true
                 val remaining = currentCol.watching.toMutableList().apply { removeAt(idx) }
                 val nextIndex = when {
                     remaining.isEmpty() -> 0
@@ -211,6 +264,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                     resetWatchFlip = true
                 )
             }
+            if (removed) playMoveIfEnabled()
             persistCurrentState()
             pruneUnusedFiles()
         }
@@ -252,6 +306,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 isFavoritesCenterFlipped = false
             )
         }
+        playShuffleIfEnabled()
         showToast(getLocalizedString(R.string.toast_card_removed, R.string.toast_card_removed_hi))
         persistCurrentState()
         pruneUnusedFiles()
@@ -278,6 +333,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 isFavoritesCenterFlipped = false
             )
         }
+        playShuffleIfEnabled()
         showToast(getLocalizedString(R.string.toast_card_removed, R.string.toast_card_removed_hi))
         persistCurrentState()
         pruneUnusedFiles()
@@ -333,6 +389,145 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(isSettingsOpen = false) }
     }
 
+    fun openSearch() {
+        _uiState.update { state ->
+            state.copy(
+                isSearchOpen = true,
+                isCategoryMenuOpen = false,
+                searchCategory = state.activeCategory
+            )
+        }
+    }
+
+    fun closeSearch() {
+        searchJob?.cancel()
+        _uiState.update { it.copy(isSearchOpen = false) }
+    }
+
+    fun setSearchCategory(category: MediaCategory) {
+        _uiState.update { it.copy(searchCategory = category) }
+        val query = _uiState.value.searchQuery
+        if (query.isNotBlank()) {
+            triggerSearch(query = query, category = category, debounceMs = 0L)
+        }
+    }
+
+    fun onSearchQueryChange(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            searchJob?.cancel()
+            _uiState.update { it.copy(searchResultsState = SearchResultsState.Idle) }
+            return
+        }
+        triggerSearch(query = trimmed, category = _uiState.value.searchCategory, debounceMs = 450L)
+    }
+
+    fun submitSearch() {
+        val state = _uiState.value
+        val trimmed = state.searchQuery.trim()
+        if (trimmed.isEmpty()) {
+            searchJob?.cancel()
+            _uiState.update { it.copy(searchResultsState = SearchResultsState.Idle) }
+            return
+        }
+        triggerSearch(query = trimmed, category = state.searchCategory, debounceMs = 0L)
+    }
+
+    private fun triggerSearch(query: String, category: MediaCategory, debounceMs: Long) {
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            if (debounceMs > 0L) {
+                delay(debounceMs)
+            }
+            _uiState.update { it.copy(searchResultsState = SearchResultsState.Loading) }
+            val result = searchService.searchPosters(query = query, category = category)
+            _uiState.update { current ->
+                if (current.searchQuery.trim() != query || current.searchCategory != category) {
+                    return@update current
+                }
+                result.fold(
+                    onSuccess = { items ->
+                        current.copy(
+                            searchResultsState = if (items.isEmpty()) {
+                                SearchResultsState.Empty
+                            } else {
+                                SearchResultsState.Success(items)
+                            }
+                        )
+                    },
+                    onFailure = {
+                        current.copy(searchResultsState = SearchResultsState.Error)
+                    }
+                )
+            }
+        }
+    }
+
+    fun addSearchPosterToWatching(result: PosterSearchResult) {
+        val current = _uiState.value
+        if (result.id in current.addingSearchIds || result.id in current.addedSearchIds) return
+        playSwipeIfEnabled()
+
+        _uiState.update { it.copy(addingSearchIds = it.addingSearchIds + result.id) }
+        viewModelScope.launch {
+            val savedPath = repository.saveResizedImageFromUrl(result.posterUrl, "card")
+            if (savedPath == null) {
+                _uiState.update { it.copy(addingSearchIds = it.addingSearchIds - result.id) }
+                showToast(
+                    getLocalizedString(
+                        R.string.toast_poster_download_failed,
+                        R.string.toast_poster_download_failed_hi
+                    )
+                )
+                return@launch
+            }
+
+            val newCard = PosterCard(frontPath = savedPath, isPlaceholder = false)
+            _uiState.update { state ->
+                val targetCategory = result.category
+                val syncedCategories = state.categories.toMutableMap().apply {
+                    this[state.activeCategory] = CategoryCollection(
+                        favorites = state.favorites,
+                        watching = state.watching,
+                        favoritesCenterIndex = state.favoritesCenterIndex,
+                        watchingCenterIndex = state.watchingCenterIndex
+                    )
+                }
+                val targetCol = syncedCategories[targetCategory] ?: CategoryCollection()
+                val updatedWatching = targetCol.watching + newCard
+                val updatedCol = targetCol.copy(
+                    watching = updatedWatching,
+                    watchingCenterIndex = updatedWatching.lastIndex
+                )
+                syncedCategories[targetCategory] = updatedCol
+
+                val nextActiveCol = syncedCategories[targetCategory] ?: updatedCol
+                state.copy(
+                    activeCategory = targetCategory,
+                    categories = syncedCategories,
+                    favorites = nextActiveCol.favorites,
+                    watching = nextActiveCol.watching,
+                    favoritesCenterIndex = nextActiveCol.favoritesCenterIndex,
+                    watchingCenterIndex = nextActiveCol.watchingCenterIndex,
+                    isFavoritesCenterFlipped = false,
+                    isWatchingCenterFlipped = false,
+                    addingSearchIds = state.addingSearchIds - result.id,
+                    addedSearchIds = state.addedSearchIds + result.id
+                )
+            }
+            playMoveIfEnabled()
+            persistCurrentState()
+            pruneUnusedFiles()
+            showToast(
+                getLocalizedString(
+                    R.string.toast_added_to_watching,
+                    R.string.toast_added_to_watching_hi
+                )
+            )
+        }
+    }
+
     fun setLanguage(language: AppLanguage) {
         updateSettings { it.copy(language = language) }
     }
@@ -351,6 +546,13 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setGlowRotation(enabled: Boolean) {
         updateSettings { it.copy(glowRotation = enabled) }
+    }
+
+    fun setSoundEffects(enabled: Boolean) {
+        updateSettings { it.copy(soundEffects = enabled) }
+        if (enabled) {
+            soundPlayer.playMove()
+        }
     }
 
     fun setWatchingCardSize(size: WatchingCardSize) {
@@ -418,6 +620,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
             }
+            playShuffleIfEnabled()
             persistCurrentState()
             pruneUnusedFiles()
             showToast(
@@ -550,6 +753,35 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             AppLanguage.HINGLISH -> hiResId
         }
         return getApplication<Application>().getString(resId)
+    }
+
+    private fun playMoveIfEnabled() {
+        if (_uiState.value.settings.soundEffects) {
+            soundPlayer.playMove()
+        }
+    }
+
+    private fun playSwipeIfEnabled() {
+        if (_uiState.value.settings.soundEffects) {
+            soundPlayer.playSwipe()
+        }
+    }
+
+    private fun playFlipIfEnabled() {
+        if (_uiState.value.settings.soundEffects) {
+            soundPlayer.playFlip()
+        }
+    }
+
+    private fun playShuffleIfEnabled() {
+        if (_uiState.value.settings.soundEffects) {
+            soundPlayer.playShuffle()
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        soundPlayer.release()
     }
 
     private fun getLocalizedFormattedString(enResId: Int, hiResId: Int, arg: Int): String {

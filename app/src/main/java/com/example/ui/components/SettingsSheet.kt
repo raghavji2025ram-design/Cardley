@@ -104,6 +104,7 @@ fun SettingsSheet(
     onRotationSpeedChange: (RotationSpeed) -> Unit,
     onSideCardsBlurChange: (Boolean) -> Unit,
     onGlowRotationChange: (Boolean) -> Unit,
+    onSoundEffectsChange: (Boolean) -> Unit = {},
     onWatchingCardSizeChange: (WatchingCardSize) -> Unit,
     onExportCards: () -> Unit,
     onImportCards: () -> Unit
@@ -448,7 +449,18 @@ fun SettingsSheet(
                     onCheckedChange = onGlowRotationChange
                 )
 
-                // 6. Watching card size
+                // 6. Card sound effects
+                val isHinglishForSound = settings.language == AppLanguage.HINGLISH
+                SettingsSwitchRow(
+                    label = stringResource(
+                        if (isHinglishForSound) R.string.settings_sound_effects_hi else R.string.settings_sound_effects
+                    ),
+                    checked = settings.soundEffects,
+                    testTag = "switch_sound_effects",
+                    onCheckedChange = onSoundEffectsChange
+                )
+
+                // 7. Watching card size
                 Text(
                     text = stringResource(R.string.settings_watching_size),
                     style = MaterialTheme.typography.titleSmall,

@@ -26,6 +26,8 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -151,10 +153,57 @@ class PosterRepository(private val context: Context) {
      */
     suspend fun saveResizedImage(uri: Uri, prefix: String): String? = withContext(Dispatchers.IO) {
         var decoded: Bitmap? = null
-        var scaled: Bitmap? = null
         try {
             decoded = decodeBitmapWithOrientation(uri) ?: return@withContext null
+            compressAndSaveBitmap(decoded, prefix)
+        } catch (_: Exception) {
+            null
+        } finally {
+            decoded?.recycle()
+        }
+    }
 
+    /**
+     * Downloads a poster image from an HTTPS URL, resizes it cleanly to max 600px height,
+     * and saves it as a local JPEG in internal storage for offline Watching cards & ZIP backup.
+     */
+    suspend fun saveResizedImageFromUrl(
+        imageUrl: String,
+        prefix: String = "search"
+    ): String? = withContext(Dispatchers.IO) {
+        if (!imageUrl.startsWith("https://")) return@withContext null
+        var connection: HttpURLConnection? = null
+        var decoded: Bitmap? = null
+        try {
+            connection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 12_000
+                readTimeout = 15_000
+                setRequestProperty("User-Agent", "MYEXP-Android/1.0")
+            }
+            if (connection.responseCode !in 200..299) return@withContext null
+            val bytes = connection.inputStream.use { input ->
+                val baos = ByteArrayOutputStream()
+                val buf = ByteArray(16384)
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    baos.write(buf, 0, read)
+                }
+                baos.toByteArray()
+            }
+            decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@withContext null
+            compressAndSaveBitmap(decoded, prefix)
+        } catch (_: Exception) {
+            null
+        } finally {
+            decoded?.recycle()
+            connection?.disconnect()
+        }
+    }
+
+    private fun compressAndSaveBitmap(decoded: Bitmap, prefix: String): String? {
+        var scaled: Bitmap? = null
+        return try {
             val srcW = decoded.width.coerceAtLeast(1)
             val srcH = decoded.height.coerceAtLeast(1)
             val targetH = if (srcH > MAX_IMAGE_HEIGHT) MAX_IMAGE_HEIGHT else srcH
@@ -182,13 +231,10 @@ class PosterRepository(private val context: Context) {
                 stream.flush()
             }
             outFile.absolutePath
-        } catch (_: Exception) {
-            null
         } finally {
             if (scaled != null && scaled !== decoded) {
                 scaled?.recycle()
             }
-            decoded?.recycle()
         }
     }
 
@@ -571,6 +617,7 @@ class PosterRepository(private val context: Context) {
             rotationSpeed = speed,
             sideCardsBlur = obj.optBoolean("sideCardsBlur", true),
             glowRotation = obj.optBoolean("glowRotation", true),
+            soundEffects = obj.optBoolean("soundEffects", true),
             watchingCardSize = size
         )
     }
@@ -582,6 +629,7 @@ class PosterRepository(private val context: Context) {
             put("rotationSpeed", settings.rotationSpeed.name)
             put("sideCardsBlur", settings.sideCardsBlur)
             put("glowRotation", settings.glowRotation)
+            put("soundEffects", settings.soundEffects)
             put("watchingCardSize", settings.watchingCardSize.name)
         }
     }
