@@ -96,12 +96,16 @@ fun FlipCard(
             // Soft outer section-matched aura cached across frames without heavy blur shadows
             .drawWithCache {
                 val centerOffset = Offset(size.width * 0.5f, size.height * 0.5f)
-                val auraRadius = size.maxDimension * 0.72f
+                val auraRadius = size.maxDimension * 0.56f
+                val primaryGlow = glowPrimaryState.value
+                val secondaryGlow = glowSecondaryState.value
+                val baseAlpha = glowAlphaState.value
                 val auraBrush = Brush.radialGradient(
-                    colors = listOf(
-                        glowPrimaryState.value.copy(alpha = glowAlphaState.value),
-                        glowSecondaryState.value.copy(alpha = 0.10f),
-                        Color.Transparent
+                    colorStops = arrayOf(
+                        0.00f to primaryGlow.copy(alpha = (baseAlpha * 1.15f).coerceAtMost(0.62f)),
+                        0.50f to primaryGlow.copy(alpha = (baseAlpha * 0.58f)),
+                        0.80f to secondaryGlow.copy(alpha = (baseAlpha * 0.18f)),
+                        1.00f to Color.Transparent
                     ),
                     center = centerOffset,
                     radius = auraRadius
@@ -123,8 +127,13 @@ fun FlipCard(
             .clip(CardShape)
             .background(sectionTheme.panelBg)
             .border(
-                width = if (isCenter) 1.6.dp else 1.2.dp,
-                color = sectionTheme.cardOutline.copy(alpha = borderAlpha),
+                width = if (isCenter) 1.7.dp else 1.2.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        sectionTheme.cardOutlineSecondary.copy(alpha = borderAlpha),
+                        sectionTheme.cardOutline.copy(alpha = borderAlpha)
+                    )
+                ),
                 shape = CardShape
             )
             .clickable(

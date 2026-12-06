@@ -5,7 +5,7 @@
     <string name="category_movie">Movie</string>
     <string name="cd_toggle_category_menu">Toggle category options</string>
     <string name="section_favorites">Favorites</string>
-    <string name="section_watching">Watching</string>
+    <string name="section_watching">Experience</string>
     <string name="action_remove">Remove</string>
     <string name="action_add_photo">Photo</string>
     <string name="action_settings">Settings</string>
@@ -16,7 +16,7 @@
     <string name="toast_card_removed">Card removed</string>
     <string name="toast_photo_updated">Photo updated</string>
     <string name="empty_watching_message">No cards yet. Tap Photo below to choose an image.</string>
-    <string name="empty_favorites_message">No favorites yet. Swipe \'Swipe to favorite\' on a Watching card.</string>
+    <string name="empty_favorites_message">No favorites yet. Swipe \'Swipe to favorite\' on an Experience card.</string>
     <string name="action_remove_bg">Remove</string>
     <string name="settings_language">Language</string>
 
@@ -26,7 +26,7 @@
     <string name="toast_card_removed_hi">Card hata diya</string>
     <string name="toast_photo_updated_hi">Photo lag gayi</string>
     <string name="empty_watching_message_hi">Koi card nahi hai. Neeche Photo dabao aur image chuno.</string>
-    <string name="empty_favorites_message_hi">Abhi koi favorite nahi hai. Watching card par \'Favorite me jodo\' swipe karo.</string>
+    <string name="empty_favorites_message_hi">Abhi koi favorite nahi hai. Experience card par \'Favorite me jodo\' swipe karo.</string>
     <string name="action_remove_bg_hi">Hatao</string>
     <string name="settings_language_hi">Bhasha (Language)</string>
 
@@ -48,13 +48,13 @@
     <string name="settings_glow_rotation">Background glow rotation</string>
     <string name="settings_sound_effects">Card sound effects</string>
     <string name="settings_sound_effects_hi">Card sound effects (Aawaz)</string>
-    <string name="settings_watching_size">Watching card size</string>
+    <string name="settings_watching_size">Experience card size</string>
     <string name="size_small">Small</string>
     <string name="size_medium">Medium</string>
     <string name="size_large">Large</string>
 
     <string name="cd_favorites_count">Real favorites count: %1$d</string>
-    <string name="cd_watching_count">Watching cards count: %1$d</string>
+    <string name="cd_watching_count">Experience cards count: %1$d</string>
     <string name="cd_poster_front">Poster card front</string>
     <string name="cd_poster_back">Poster card back</string>
     <string name="cd_remove_favorite">Remove favorite card</string>
@@ -98,20 +98,20 @@
     <string name="search_lock_series_hi">Sirf Series • Sirf Series hi save hongi</string>
     <string name="search_lock_movie">Movie Section • Movies Only (No Anime)</string>
     <string name="search_lock_movie_hi">Sirf Movie • Sirf Movies hi save hongi</string>
-    <string name="search_idle_prompt">Type a title above to find 2:3 posters and swipe to add to Watching.</string>
-    <string name="search_idle_prompt_hi">Upar naam likh ke search karo aur card swipe karke Watching me jodo.</string>
+    <string name="search_idle_prompt">Type a title above to find 2:3 posters and swipe to add to Experience.</string>
+    <string name="search_idle_prompt_hi">Upar naam likh ke search karo aur card swipe karke Experience me jodo.</string>
     <string name="search_empty_results">No 2:3 posters found. Try another name.</string>
     <string name="search_empty_results_hi">Koi poster nahi mila. Dusra naam try karo.</string>
     <string name="search_error">Could not reach internet. Check connection and retry.</string>
     <string name="search_error_hi">Internet connect nahi ho paya. Dobara try karo.</string>
     <string name="search_retry">Retry</string>
-    <string name="swipe_watching_prompt">Swipe to Watching</string>
-    <string name="swipe_watching_prompt_hi">Watching me jodo</string>
+    <string name="swipe_watching_prompt">Swipe to Experience</string>
+    <string name="swipe_watching_prompt_hi">Experience me jodo</string>
     <string name="swipe_watching_adding">Adding...</string>
     <string name="swipe_watching_added">Added!</string>
     <string name="swipe_watching_added_hi">Jud gaya!</string>
-    <string name="toast_added_to_watching">Added to Watching</string>
-    <string name="toast_added_to_watching_hi">Watching me add ho gaya</string>
+    <string name="toast_added_to_watching">Added to Experience</string>
+    <string name="toast_added_to_watching_hi">Experience me add ho gaya</string>
     <string name="toast_poster_download_failed">Could not download poster</string>
     <string name="toast_poster_download_failed_hi">Poster download nahi ho paya</string>
 </resources>

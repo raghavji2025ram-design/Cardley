@@ -466,7 +466,8 @@ class ExampleRobolectricTest {
         val seriesTheme = com.example.ui.theme.sectionThemeFor(MediaCategory.SERIES)
         val movieTheme = com.example.ui.theme.sectionThemeFor(MediaCategory.MOVIE)
 
-        assertEquals(com.example.ui.theme.AccentGreen, animeTheme.cardOutline)
+        assertEquals(com.example.ui.theme.AnimeCardLime, animeTheme.cardOutline)
+        assertEquals(com.example.ui.theme.AnimeCardEmerald, animeTheme.cardOutlineSecondary)
         assertEquals(com.example.ui.theme.SeriesPurpleOutline, seriesTheme.cardOutline)
         assertEquals(com.example.ui.theme.MovieBlackOutline, movieTheme.cardOutline)
         assertEquals(com.example.ui.theme.SeriesPurple, seriesTheme.accentFill)
@@ -505,7 +506,8 @@ class ExampleRobolectricTest {
         assertEquals(com.example.ui.theme.LightSeriesScreenBg, seriesLight.screenBg)
         assertEquals(com.example.ui.theme.LightMovieScreenBg, movieLight.screenBg)
 
-        assertEquals(com.example.ui.theme.LightAnimeTint, animeLight.cardOutline)
+        assertEquals(com.example.ui.theme.AnimeCardLime, animeLight.cardOutline)
+        assertEquals(com.example.ui.theme.AnimeCardEmerald, animeLight.cardOutlineSecondary)
         assertEquals(com.example.ui.theme.SeriesPurpleOutline, seriesLight.cardOutline)
         assertEquals(com.example.ui.theme.MovieBlackOutline, movieLight.cardOutline)
 

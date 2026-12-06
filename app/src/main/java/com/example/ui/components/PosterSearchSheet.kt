@@ -693,9 +693,16 @@ private fun SearchPosterCard(
             .clip(SearchCardShape)
             .background(ObsidianBackground)
             .border(
-                width = if (isAdded) 1.6.dp else 1.2.dp,
-                color = sectionTheme.cardOutline.copy(
-                    alpha = if (isAdded) sectionTheme.cardOutlineCenterAlpha else sectionTheme.cardOutlineSideAlpha
+                width = if (isAdded) 1.7.dp else 1.2.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        sectionTheme.cardOutlineSecondary.copy(
+                            alpha = if (isAdded) sectionTheme.cardOutlineCenterAlpha else sectionTheme.cardOutlineSideAlpha
+                        ),
+                        sectionTheme.cardOutline.copy(
+                            alpha = if (isAdded) sectionTheme.cardOutlineCenterAlpha else sectionTheme.cardOutlineSideAlpha
+                        )
+                    )
                 ),
                 shape = SearchCardShape
             )
@@ -794,7 +801,7 @@ private fun SwipeToWatchingPill(
     val pillHeight = (cardWidth * 0.24f).coerceIn(34.dp, 40.dp)
     val knobPadding = 3.dp
     val knobSize = pillHeight - (knobPadding * 2)
-    val labelFontSize = (cardWidth.value * 0.064f).coerceIn(9.5f, 11.5f).sp
+    val labelFontSize = (cardWidth.value * 0.058f).coerceIn(8.6f, 11.2f).sp
 
     var isActivelyDragging by remember(resultId) { mutableStateOf(false) }
     var dragKnobOffsetPx by remember(resultId) { mutableFloatStateOf(0f) }

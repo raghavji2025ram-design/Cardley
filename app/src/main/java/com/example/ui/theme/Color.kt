@@ -24,9 +24,11 @@ val LightMovieScreenBg = Color(0xFFF5F5F7)
 val LightMovieSurface = Color(0xFFEAECEF)
 val LightMovieDeepContainer = Color(0xFFE3E4EA)
 
-// Anime (Green)
+// Anime (Green — matched to Anime emerald-to-lime EXP cards)
 val AccentGreen = Color(0xFF5DD62C)
 val DeepGreen = Color(0xFF337418)
+val AnimeCardEmerald = Color(0xFF00AE4D)
+val AnimeCardLime = Color(0xFF3FE838)
 
 // Series (Purple — matched to Series purple EXP cards)
 val SeriesPurple = Color(0xFF8B3DFF)
@@ -39,7 +41,9 @@ val MovieJetBlack = Color(0xFF050507)
 val MovieBlackOutline = Color(0xFF030304)
 val MovieSmokeTrack = Color(0xFF1A1A1E)
 val MovieCharcoal = Color(0xFF28282E)
-val MovieSmokeGlow = Color(0xFF72727C)
+val MovieSmokeGlow = Color(0xFF8D8D9E)
+val MovieLightGlowPrimary = Color(0xFF4C4C5C)
+val MovieLightGlowSecondary = Color(0xFF9E9EB0)
 val MovieSilverTint = Color(0xFFE4E4EC)
 
 // MY EXP silk button gradient accents

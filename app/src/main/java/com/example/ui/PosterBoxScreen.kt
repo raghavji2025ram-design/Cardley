@@ -28,6 +28,7 @@ import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -61,11 +63,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -215,7 +218,11 @@ fun PosterBoxScreen(
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             // 1. HEADER
-            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .zIndex(2f)
+            ) {
                 PosterBoxHeader(
                     activeCategory = uiState.activeCategory,
                     isMenuOpen = uiState.isCategoryMenuOpen,
@@ -293,8 +300,7 @@ fun PosterBoxScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f)
-                        .clipToBounds(),
+                        .weight(1f),
                     contentAlignment = Alignment.Center
                 ) {
                     if (uiState.favorites.isEmpty()) {
@@ -304,34 +310,43 @@ fun PosterBoxScreen(
                             )
                         )
                     } else {
-                        // Cached soft section-themed glow circle behind center card
+                        // Cached soft section-themed glow behind center card sized to fade cleanly before edges
                         val favGlowPrimaryState = rememberUpdatedState(sectionTheme.glowPrimary)
                         val favGlowSecondaryState = rememberUpdatedState(sectionTheme.glowSecondary)
                         val favGlowAlphaState = rememberUpdatedState(sectionTheme.glowPrimaryAlpha)
-                        Spacer(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .drawWithCache {
-                                    val centerOffset = Offset(size.width * 0.5f, size.height * 0.5f)
-                                    val glowRadius = size.minDimension * 0.56f
-                                    val glowBrush = Brush.radialGradient(
-                                        colors = listOf(
-                                            favGlowPrimaryState.value.copy(alpha = favGlowAlphaState.value),
-                                            favGlowSecondaryState.value.copy(alpha = 0.14f),
-                                            Color.Transparent
-                                        ),
-                                        center = centerOffset,
-                                        radius = glowRadius
-                                    )
-                                    onDrawBehind {
-                                        drawCircle(
-                                            brush = glowBrush,
-                                            radius = glowRadius,
-                                            center = centerOffset
+                        BoxWithConstraints(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val glowSquareSize = minOf(maxWidth, maxHeight) * 1.04f
+                            Spacer(
+                                modifier = Modifier
+                                    .requiredSize(glowSquareSize)
+                                    .drawWithCache {
+                                        val centerOffset = Offset(size.width * 0.5f, size.height * 0.5f)
+                                        val glowRadius = size.minDimension * 0.485f
+                                        val primaryAlpha = favGlowAlphaState.value
+                                        val glowBrush = Brush.radialGradient(
+                                            colorStops = arrayOf(
+                                                0.00f to favGlowPrimaryState.value.copy(alpha = primaryAlpha),
+                                                0.45f to favGlowPrimaryState.value.copy(alpha = primaryAlpha * 0.78f),
+                                                0.74f to favGlowSecondaryState.value.copy(alpha = primaryAlpha * 0.34f),
+                                                0.90f to favGlowSecondaryState.value.copy(alpha = primaryAlpha * 0.08f),
+                                                1.00f to Color.Transparent
+                                            ),
+                                            center = centerOffset,
+                                            radius = glowRadius
                                         )
+                                        onDrawBehind {
+                                            drawCircle(
+                                                brush = glowBrush,
+                                                radius = glowRadius,
+                                                center = centerOffset
+                                            )
+                                        }
                                     }
-                                }
-                        )
+                            )
+                        }
 
                         val favoritesDefaultBgResId = when (uiState.activeCategory) {
                             MediaCategory.ANIME -> R.drawable.favorite_card_default_bg
@@ -403,8 +418,7 @@ fun PosterBoxScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f)
-                        .clipToBounds(),
+                        .weight(1f),
                     contentAlignment = Alignment.Center
                 ) {
                     if (uiState.watching.isEmpty()) {
@@ -466,7 +480,11 @@ fun PosterBoxScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             // 4. BOTTOM PILL BAR (always visible)
-            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .zIndex(2f)
+            ) {
                 BottomPillBar(
                     onRemoveClick = viewModel::removeCenterWatchingCard,
                     onPlusSearchClick = viewModel::openSearch,
@@ -788,7 +806,6 @@ private fun WatchingConicGlow(
     val glowPrimaryState = rememberUpdatedState(sectionTheme.glowPrimary)
     val glowSecondaryState = rememberUpdatedState(sectionTheme.glowSecondary)
     val glowAlphaState = rememberUpdatedState(sectionTheme.glowPrimaryAlpha)
-    val screenBgState = rememberUpdatedState(sectionTheme.screenBg)
 
     val angleState = if (animateRotation) {
         val transition = rememberInfiniteTransition(label = "conic_glow")
@@ -805,53 +822,62 @@ private fun WatchingConicGlow(
         null
     }
 
-    Spacer(
-        modifier = Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                rotationZ = angleState?.value ?: 0f
-            }
-            .drawWithCache {
-                val centerOffset = Offset(size.width * 0.5f, size.height * 0.5f)
-                val glowRadius = size.minDimension * 0.54f
-                val primaryGlow = glowPrimaryState.value
-                val secondaryGlow = glowSecondaryState.value
-                val primaryAlpha = glowAlphaState.value
-                val bgColor = screenBgState.value
-                val sweepBrush = Brush.sweepGradient(
-                    colors = listOf(
-                        primaryGlow.copy(alpha = primaryAlpha + 0.04f),
-                        secondaryGlow.copy(alpha = 0.14f),
-                        bgColor.copy(alpha = 0.1f),
-                        primaryGlow.copy(alpha = primaryAlpha),
-                        secondaryGlow.copy(alpha = 0.18f),
-                        primaryGlow.copy(alpha = primaryAlpha + 0.04f)
-                    ),
-                    center = centerOffset
-                )
-                val radialFadeBrush = Brush.radialGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        bgColor.copy(alpha = 0.65f),
-                        bgColor
-                    ),
-                    center = centerOffset,
-                    radius = glowRadius
-                )
-                onDrawBehind {
-                    drawCircle(
-                        brush = sweepBrush,
-                        radius = glowRadius,
-                        center = centerOffset
-                    )
-                    drawCircle(
-                        brush = radialFadeBrush,
-                        radius = glowRadius,
-                        center = centerOffset
-                    )
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        val glowSquareSize = minOf(maxWidth, maxHeight) * 1.02f
+        Spacer(
+            modifier = Modifier
+                .requiredSize(glowSquareSize)
+                .graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                    rotationZ = angleState?.value ?: 0f
                 }
-            }
-    )
+                .drawWithCache {
+                    val centerOffset = Offset(size.width * 0.5f, size.height * 0.5f)
+                    val glowRadius = size.minDimension * 0.485f
+                    val primaryGlow = glowPrimaryState.value
+                    val secondaryGlow = glowSecondaryState.value
+                    val primaryAlpha = glowAlphaState.value
+                    val sweepBrush = Brush.sweepGradient(
+                        colors = listOf(
+                            primaryGlow.copy(alpha = (primaryAlpha + 0.08f).coerceAtMost(0.68f)),
+                            secondaryGlow.copy(alpha = primaryAlpha * 0.62f),
+                            primaryGlow.copy(alpha = primaryAlpha * 0.28f),
+                            primaryGlow.copy(alpha = primaryAlpha),
+                            secondaryGlow.copy(alpha = primaryAlpha * 0.68f),
+                            primaryGlow.copy(alpha = (primaryAlpha + 0.08f).coerceAtMost(0.68f))
+                        ),
+                        center = centerOffset
+                    )
+                    val maskBrush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.00f to Color.Black,
+                            0.52f to Color.Black.copy(alpha = 0.88f),
+                            0.78f to Color.Black.copy(alpha = 0.38f),
+                            0.92f to Color.Black.copy(alpha = 0.08f),
+                            1.00f to Color.Transparent
+                        ),
+                        center = centerOffset,
+                        radius = glowRadius
+                    )
+                    onDrawBehind {
+                        drawCircle(
+                            brush = sweepBrush,
+                            radius = glowRadius,
+                            center = centerOffset
+                        )
+                        drawCircle(
+                            brush = maskBrush,
+                            radius = glowRadius,
+                            center = centerOffset,
+                            blendMode = BlendMode.DstIn
+                        )
+                    }
+                }
+        )
+    }
 }
 
 @Composable
