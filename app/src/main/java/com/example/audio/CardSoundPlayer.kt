@@ -4,10 +4,12 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
 import com.example.R
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
 
 /**
- * Low-latency SoundPool manager for tactile card sound effects:
+ * Low-latency SoundPool manager for tactile card sound effects routed via the Media stream
+ * (USAGE_GAME + CONTENT_TYPE_SONIFICATION) so SFX play reliably regardless of Touch Sounds settings:
  * - CardScrolling (scrolling / swiping / tapping cards in Favorites or Experience carousels)
  * - ChangingSection (switching Anime / Series / Movie / Animated sections)
  * - SwipeToExperience (completing Swipe to Experience in poster search)
@@ -18,7 +20,14 @@ import kotlin.random.Random
 class CardSoundPlayer(context: Context) {
 
     private val soundPool: SoundPool?
-    private val loadedIds = HashSet<Int>()
+    private val loadedIds: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+
+    @Volatile
+    private var pendingSoundId: Int = 0
+    @Volatile
+    private var pendingVolume: Float = 1f
+    @Volatile
+    private var pendingRate: Float = 1f
 
     private var cardScrollSoundId: Int = 0
     private var sectionChangeSoundId: Int = 0
@@ -30,7 +39,7 @@ class CardSoundPlayer(context: Context) {
     init {
         soundPool = runCatching {
             val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setUsage(AudioAttributes.USAGE_GAME)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
 
@@ -38,9 +47,17 @@ class CardSoundPlayer(context: Context) {
                 .setMaxStreams(6)
                 .setAudioAttributes(attrs)
                 .build().apply {
-                    setOnLoadCompleteListener { _, sampleId, status ->
+                    setOnLoadCompleteListener { pool, sampleId, status ->
                         if (status == 0) {
                             loadedIds.add(sampleId)
+                            if (pendingSoundId == sampleId) {
+                                val vol = pendingVolume
+                                val rate = pendingRate
+                                pendingSoundId = 0
+                                runCatching {
+                                    pool.play(sampleId, vol, vol, 1, 0, rate)
+                                }
+                            }
                         }
                     }
                     cardScrollSoundId = load(context, R.raw.sfx_card_scrolling, 1)
@@ -54,27 +71,27 @@ class CardSoundPlayer(context: Context) {
     }
 
     fun playCardScroll() {
-        playInternal(cardScrollSoundId, volume = 0.76f, pitchJitter = 0.015f)
+        playInternal(cardScrollSoundId, volume = 0.95f, pitchJitter = 0.015f)
     }
 
     fun playSectionChange() {
-        playInternal(sectionChangeSoundId, volume = 0.80f, pitchJitter = 0f)
+        playInternal(sectionChangeSoundId, volume = 1.0f, pitchJitter = 0f)
     }
 
     fun playSwipeToExperience() {
-        playInternal(swipeToExperienceSoundId, volume = 0.84f, pitchJitter = 0f)
+        playInternal(swipeToExperienceSoundId, volume = 1.0f, pitchJitter = 0f)
     }
 
     fun playSwipeToFavorite() {
-        playInternal(swipeToFavoriteSoundId, volume = 0.84f, pitchJitter = 0f)
+        playInternal(swipeToFavoriteSoundId, volume = 1.0f, pitchJitter = 0f)
     }
 
     fun playFlip() {
-        playInternal(flipSoundId, volume = 0.60f, pitchJitter = 0.03f)
+        playInternal(flipSoundId, volume = 0.85f, pitchJitter = 0.03f)
     }
 
     fun playShuffle() {
-        playInternal(shuffleSoundId, volume = 0.72f, pitchJitter = 0.02f)
+        playInternal(shuffleSoundId, volume = 0.90f, pitchJitter = 0.02f)
     }
 
     private fun playInternal(soundId: Int, volume: Float, pitchJitter: Float) {
@@ -86,15 +103,24 @@ class CardSoundPlayer(context: Context) {
             } else {
                 1f
             }
-            // SoundPool silently ignores if still loading or plays immediately once ready
-            if (loadedIds.isEmpty() || soundId in loadedIds) {
+            if (soundId in loadedIds) {
+                pendingSoundId = 0
                 pool.play(soundId, volume, volume, 1, 0, rate)
+            } else {
+                pendingVolume = volume
+                pendingRate = rate
+                pendingSoundId = soundId
+                // Attempt play immediately too in case SoundPool loaded without callback yet
+                if (pool.play(soundId, volume, volume, 1, 0, rate) != 0) {
+                    pendingSoundId = 0
+                }
             }
         }
     }
 
     fun release() {
         runCatching {
+            pendingSoundId = 0
             soundPool?.release()
             loadedIds.clear()
         }
