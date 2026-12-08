@@ -114,4 +114,9 @@
     <string name="toast_added_to_watching_hi">Experience me add ho gaya</string>
     <string name="toast_poster_download_failed">Could not download poster</string>
     <string name="toast_poster_download_failed_hi">Poster download nahi ho paya</string>
+    <string name="poster_name_default">MY EXP Card</string>
+    <string name="poster_name_custom">Custom Poster</string>
+    <string name="toast_hold_to_remove">Press &amp; hold Remove to delete card</string>
+    <string name="toast_hold_to_remove_hi">Card hatane ke liye Remove press &amp; hold karo</string>
+    <string name="cd_remove_experience_hold">Press and hold to remove Experience card</string>
 </resources>

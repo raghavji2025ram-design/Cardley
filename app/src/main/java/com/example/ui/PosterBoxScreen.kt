@@ -8,10 +8,12 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
@@ -24,6 +26,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +35,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -54,10 +58,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -71,23 +77,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -486,7 +498,10 @@ fun PosterBoxScreen(
                     .zIndex(2f)
             ) {
                 BottomPillBar(
-                    onRemoveClick = viewModel::removeCenterWatchingCard,
+                    hasWatchingCards = uiState.watching.isNotEmpty(),
+                    reducedMotion = reducedMotion,
+                    onRemoveHold = viewModel::removeCenterWatchingCard,
+                    onRemoveShortTap = viewModel::showHoldToRemoveHint,
                     onPlusSearchClick = viewModel::openSearch,
                     onSettingsClick = viewModel::openSettings
                 )
@@ -942,11 +957,44 @@ private fun WatchingEmptyState(message: String) {
 
 @Composable
 private fun BottomPillBar(
-    onRemoveClick: () -> Unit,
+    hasWatchingCards: Boolean,
+    reducedMotion: Boolean,
+    onRemoveHold: () -> Unit,
+    onRemoveShortTap: () -> Unit,
     onPlusSearchClick: () -> Unit,
     onSettingsClick: () -> Unit
 ) {
     val sectionTheme = LocalSectionTheme.current
+    val haptic = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
+    val currentHasWatchingCards by rememberUpdatedState(hasWatchingCards)
+    val currentOnRemoveHold by rememberUpdatedState(onRemoveHold)
+    val currentOnRemoveShortTap by rememberUpdatedState(onRemoveShortTap)
+    val holdProgress = remember { Animatable(0f) }
+    var isHoldingRemove by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            isHoldingRemove = false
+        }
+    }
+
+    val removePressScale by animateFloatAsState(
+        targetValue = if (isHoldingRemove) 0.95f else 1f,
+        animationSpec = if (reducedMotion) snap() else tween(120),
+        label = "remove_hold_scale"
+    )
+    val removeHoldContentColor by animateColorAsState(
+        targetValue = if (isHoldingRemove) {
+            MaterialTheme.colorScheme.error
+        } else {
+            sectionTheme.primaryText
+        },
+        animationSpec = if (reducedMotion) snap() else tween(160),
+        label = "remove_hold_color"
+    )
+    val removeHoldCd = stringResource(R.string.cd_remove_experience_hold)
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -957,32 +1005,128 @@ private fun BottomPillBar(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Remove button (transparent on glass pill)
-        Row(
+        // Experience Remove button: requires press-and-hold when Experience has cards
+        Box(
             modifier = Modifier
                 .weight(1f)
                 .height(48.dp)
+                .graphicsLayer {
+                    scaleX = removePressScale
+                    scaleY = removePressScale
+                }
                 .clip(CircleShape)
-                .clickable(onClick = onRemoveClick)
-                .padding(horizontal = 8.dp)
+                .then(
+                    if (isHoldingRemove) {
+                        Modifier.border(
+                            1.dp,
+                            MaterialTheme.colorScheme.error.copy(alpha = 0.52f),
+                            CircleShape
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+                .semantics {
+                    contentDescription = removeHoldCd
+                    onLongClick(label = removeHoldCd) {
+                        if (currentHasWatchingCards) {
+                            currentOnRemoveHold()
+                        } else {
+                            currentOnRemoveShortTap()
+                        }
+                        true
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onPress = {
+                            if (!currentHasWatchingCards) {
+                                val released = tryAwaitRelease()
+                                if (released) {
+                                    currentOnRemoveShortTap()
+                                }
+                                return@detectTapGestures
+                            }
+                            isHoldingRemove = true
+                            var completedHold = false
+                            val holdJob = coroutineScope.launch {
+                                try {
+                                    if (reducedMotion) {
+                                        holdProgress.snapTo(1f)
+                                        delay(1100L)
+                                    } else {
+                                        holdProgress.snapTo(0f)
+                                        holdProgress.animateTo(
+                                            targetValue = 1f,
+                                            animationSpec = tween(
+                                                durationMillis = 1100,
+                                                easing = LinearEasing
+                                            )
+                                        )
+                                    }
+                                    completedHold = true
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    currentOnRemoveHold()
+                                    isHoldingRemove = false
+                                    holdProgress.snapTo(0f)
+                                } catch (_: CancellationException) {
+                                    // Released early or gesture cancelled
+                                }
+                            }
+                            val released = tryAwaitRelease()
+                            holdJob.cancel()
+                            isHoldingRemove = false
+                            if (!completedHold) {
+                                coroutineScope.launch {
+                                    if (reducedMotion) {
+                                        holdProgress.snapTo(0f)
+                                    } else {
+                                        holdProgress.animateTo(0f, tween(150))
+                                    }
+                                }
+                                if (released) {
+                                    currentOnRemoveShortTap()
+                                }
+                            }
+                        }
+                    )
+                }
                 .testTag("bottom_remove_button"),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+            contentAlignment = Alignment.Center
         ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_delete_outline),
-                contentDescription = null,
-                tint = sectionTheme.primaryText,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(5.dp))
-            Text(
-                text = stringResource(R.string.action_remove),
-                style = MaterialTheme.typography.labelLarge,
-                color = sectionTheme.primaryText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (holdProgress.value > 0f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .fillMaxHeight()
+                        .fillMaxWidth(holdProgress.value.coerceIn(0f, 1f))
+                        .background(
+                            MaterialTheme.colorScheme.error.copy(
+                                alpha = if (sectionTheme.isLight) 0.20f else 0.34f
+                            )
+                        )
+                )
+            }
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_delete_outline),
+                    contentDescription = null,
+                    tint = removeHoldContentColor,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                    text = stringResource(R.string.action_remove),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = removeHoldContentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         // Middle "+" button (themed accent pill opening Search)

@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
 import com.example.model.AppLanguage
 import com.example.model.AppThemeMode
 import com.example.model.CategoryCollection
@@ -165,6 +166,42 @@ class PosterRepository(private val context: Context) {
     }
 
     /**
+     * Resolves a clean human-readable name from a picked photo URI, ignoring generic
+     * camera/screenshot numeric filenames so UI can fall back to "Custom Poster".
+     */
+    suspend fun resolveDisplayName(uri: Uri): String = withContext(Dispatchers.IO) {
+        try {
+            var rawName: String? = null
+            context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        rawName = cursor.getString(idx)
+                    }
+                }
+            }
+            val candidate = rawName
+                ?.substringBeforeLast('.')
+                ?.replace(Regex("[_\\-]+"), " ")
+                ?.replace(Regex("\\s+"), " ")
+                ?.trim()
+                .orEmpty()
+            val isGenericDeviceName = candidate.matches(
+                Regex("^(img|pxl|dsc|mvimg|vid|screenshot|image|photo|media|download)?[\\s\\d]+$", RegexOption.IGNORE_CASE)
+            )
+            if (candidate.isNotBlank() && !isGenericDeviceName) candidate else ""
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    /**
      * Downloads a poster image from an HTTPS URL, resizes it cleanly to max 600px height,
      * and saves it as a local JPEG in internal storage for offline Watching cards & ZIP backup.
      */
@@ -300,6 +337,7 @@ class PosterRepository(private val context: Context) {
                 cards.filterNot { it.isPlaceholder }.forEach { card ->
                     val obj = JSONObject().apply {
                         put("id", card.id)
+                        put("title", card.title)
                         put("frontAsset", registerImage(card.frontPath))
                         put("backAsset", registerImage(card.backPath))
                         put("sourceWatchingId", card.sourceWatchingId ?: "")
@@ -441,6 +479,7 @@ class PosterRepository(private val context: Context) {
                     result.add(
                         PosterCard(
                             id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
+                            title = obj.optString("title", ""),
                             frontPath = resolveAssetPath(frontAsset),
                             backPath = resolveAssetPath(backAsset),
                             isPlaceholder = false,
@@ -579,6 +618,7 @@ class PosterRepository(private val context: Context) {
             list.add(
                 PosterCard(
                     id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
+                    title = obj.optString("title", ""),
                     frontPath = frontPath,
                     backPath = backPath,
                     isPlaceholder = obj.optBoolean("isPlaceholder", false),
@@ -594,6 +634,7 @@ class PosterRepository(private val context: Context) {
         cards.forEach { card ->
             val obj = JSONObject().apply {
                 put("id", card.id)
+                put("title", card.title)
                 put("frontPath", card.frontPath ?: "")
                 put("backPath", card.backPath ?: "")
                 put("isPlaceholder", card.isPlaceholder)

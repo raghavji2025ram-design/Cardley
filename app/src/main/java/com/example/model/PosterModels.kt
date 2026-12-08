@@ -6,6 +6,7 @@ import java.util.UUID
  * Represents a single 2:3 poster card in either Favorites or Watching.
  *
  * @property id Unique identifier for stable Compose keys and linked removal.
+ * @property title Display name of the poster shown on press-and-hold.
  * @property frontPath Local JPEG file path for the front face (null = use default/bg).
  * @property backPath Local JPEG file path for the back face (null = use default/bg).
  * @property isPlaceholder True only for initial/refill empty slots in Favorites.
@@ -13,6 +14,7 @@ import java.util.UUID
  */
 data class PosterCard(
     val id: String = UUID.randomUUID().toString(),
+    val title: String = "",
     val frontPath: String? = null,
     val backPath: String? = null,
     val isPlaceholder: Boolean = false,

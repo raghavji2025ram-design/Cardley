@@ -6,6 +6,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -18,6 +19,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -58,6 +60,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -80,11 +83,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -465,32 +470,57 @@ fun PosterSearchSheet(
                             val addedText = stringResource(
                                 if (isHinglish) R.string.swipe_watching_added_hi else R.string.swipe_watching_added
                             )
+                            var heldSearchResult by remember(resultsState.items) {
+                                mutableStateOf<PosterSearchResult?>(null)
+                            }
 
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(2),
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .testTag("search_results_grid"),
-                                contentPadding = PaddingValues(bottom = 18.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                itemsIndexed(
-                                    items = resultsState.items,
-                                    key = { _, item -> item.id }
-                                ) { index, item ->
-                                    SearchPosterCard(
-                                        result = item,
-                                        isAdded = item.id in addedIds,
-                                        isAdding = item.id in addingIds,
-                                        promptText = promptText,
-                                        addingText = addingText,
-                                        addedText = addedText,
-                                        reducedMotion = reducedMotion,
-                                        testTag = "search_result_card_$index",
-                                        onSwipedToWatching = { onAddPosterToWatching(item) }
-                                    )
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                LazyVerticalGrid(
+                                    columns = GridCells.Fixed(2),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("search_results_grid"),
+                                    contentPadding = PaddingValues(bottom = 18.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    itemsIndexed(
+                                        items = resultsState.items,
+                                        key = { _, item -> item.id }
+                                    ) { index, item ->
+                                        SearchPosterCard(
+                                            result = item,
+                                            isAdded = item.id in addedIds,
+                                            isAdding = item.id in addingIds,
+                                            promptText = promptText,
+                                            addingText = addingText,
+                                            addedText = addedText,
+                                            reducedMotion = reducedMotion,
+                                            testTag = "search_result_card_$index",
+                                            onLongPressChange = { holding ->
+                                                heldSearchResult = if (holding) {
+                                                    item
+                                                } else if (heldSearchResult?.id == item.id) {
+                                                    null
+                                                } else {
+                                                    heldSearchResult
+                                                }
+                                            },
+                                            onSwipedToWatching = { onAddPosterToWatching(item) }
+                                        )
+                                    }
                                 }
+
+                                PosterNameFloatingPill(
+                                    visible = heldSearchResult != null,
+                                    title = heldSearchResult?.title.orEmpty(),
+                                    reducedMotion = reducedMotion,
+                                    testTag = "search_poster_name_pill",
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .padding(top = 6.dp, start = 12.dp, end = 12.dp)
+                                        .zIndex(8f)
+                                )
                             }
                         }
                     }
@@ -683,29 +713,72 @@ private fun SearchPosterCard(
     addedText: String,
     reducedMotion: Boolean,
     testTag: String,
+    onLongPressChange: (Boolean) -> Unit = {},
     onSwipedToWatching: () -> Unit
 ) {
     val sectionTheme = LocalSectionTheme.current
+    val haptic = LocalHapticFeedback.current
+    val latestOnLongPressChange by rememberUpdatedState(onLongPressChange)
+    var isHolding by remember(result.id) { mutableStateOf(false) }
+
+    DisposableEffect(result.id) {
+        onDispose {
+            if (isHolding) {
+                isHolding = false
+                latestOnLongPressChange(false)
+            }
+        }
+    }
+
+    val holdScale by animateFloatAsState(
+        targetValue = if (isHolding) 1.025f else 1f,
+        animationSpec = if (reducedMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
+        label = "search_hold_scale"
+    )
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(2f / 3f)
+            .graphicsLayer {
+                scaleX = holdScale
+                scaleY = holdScale
+            }
             .clip(SearchCardShape)
             .background(ObsidianBackground)
             .border(
-                width = if (isAdded) 1.7.dp else 1.2.dp,
+                width = if (isAdded || isHolding) 1.7.dp else 1.2.dp,
                 brush = Brush.linearGradient(
                     colors = listOf(
                         sectionTheme.cardOutlineSecondary.copy(
-                            alpha = if (isAdded) sectionTheme.cardOutlineCenterAlpha else sectionTheme.cardOutlineSideAlpha
+                            alpha = if (isAdded || isHolding) sectionTheme.cardOutlineCenterAlpha else sectionTheme.cardOutlineSideAlpha
                         ),
                         sectionTheme.cardOutline.copy(
-                            alpha = if (isAdded) sectionTheme.cardOutlineCenterAlpha else sectionTheme.cardOutlineSideAlpha
+                            alpha = if (isAdded || isHolding) sectionTheme.cardOutlineCenterAlpha else sectionTheme.cardOutlineSideAlpha
                         )
                     )
                 ),
                 shape = SearchCardShape
             )
+            .pointerInput(result.id) {
+                detectTapGestures(
+                    onPress = {
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            if (isHolding) {
+                                isHolding = false
+                                latestOnLongPressChange(false)
+                            }
+                        }
+                    },
+                    onLongPress = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        isHolding = true
+                        latestOnLongPressChange(true)
+                    }
+                )
+            }
             .testTag(testTag)
     ) {
         val cardWidth = maxWidth

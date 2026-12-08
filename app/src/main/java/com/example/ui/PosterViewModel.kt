@@ -221,6 +221,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         playSwipeIfEnabled()
 
         val favoriteCopy = PosterCard(
+            title = sourceCard.title,
             frontPath = sourceCard.frontPath,
             backPath = sourceCard.backPath,
             isPlaceholder = false,
@@ -314,6 +315,18 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
+     * Nudges the user to press and hold the Experience Remove button when tapped briefly.
+     */
+    fun showHoldToRemoveHint() {
+        val state = _uiState.value
+        if (state.watching.isEmpty()) {
+            showToast(getLocalizedString(R.string.empty_watching_message, R.string.empty_watching_message_hi))
+        } else {
+            showToast(getLocalizedString(R.string.toast_hold_to_remove, R.string.toast_hold_to_remove_hi))
+        }
+    }
+
+    /**
      * Removes the current center card from Favorites.
      */
     fun removeCenterFavoriteCard() {
@@ -350,10 +363,15 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         val targetCategory = _uiState.value.activeCategory
         viewModelScope.launch {
             val savedPath = repository.saveResizedImage(uri, "card") ?: return@launch
+            val displayTitle = repository.resolveDisplayName(uri)
             _uiState.update { state ->
                 val targetCol = state.collectionFor(targetCategory)
                 val updatedCol = if (targetCol.watching.isEmpty()) {
-                    val newCard = PosterCard(frontPath = savedPath, isPlaceholder = false)
+                    val newCard = PosterCard(
+                        title = displayTitle,
+                        frontPath = savedPath,
+                        isPlaceholder = false
+                    )
                     targetCol.copy(
                         watching = listOf(newCard),
                         watchingCenterIndex = 0
@@ -363,10 +381,11 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                     val updated = targetCol.watching.toMutableList()
                     val target = updated[safeIdx]
                     val updateBack = state.activeCategory == targetCategory && state.isWatchingCenterFlipped
+                    val nextTitle = target.title.ifBlank { displayTitle }
                     updated[safeIdx] = if (updateBack) {
-                        target.copy(backPath = savedPath)
+                        target.copy(title = nextTitle, backPath = savedPath)
                     } else {
-                        target.copy(frontPath = savedPath)
+                        target.copy(title = nextTitle, frontPath = savedPath)
                     }
                     targetCol.copy(watching = updated)
                 }
@@ -489,7 +508,11 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 return@launch
             }
 
-            val newCard = PosterCard(frontPath = savedPath, isPlaceholder = false)
+            val newCard = PosterCard(
+                title = result.title,
+                frontPath = savedPath,
+                isPlaceholder = false
+            )
             _uiState.update { state ->
                 val targetCategory = state.activeCategory
                 if (result.category != targetCategory) {

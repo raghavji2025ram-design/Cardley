@@ -521,4 +521,93 @@ class ExampleRobolectricTest {
         vm.selectCategory(MediaCategory.ANIME)
         assertEquals(AppThemeMode.LIGHT, vm.uiState.value.settings.themeMode)
     }
+
+    @Test
+    fun `poster title persists across repository save, load, backup export and import`() = kotlinx.coroutines.test.runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = com.example.data.PosterRepository(context)
+
+        val imgDir = java.io.File(context.filesDir, "posters").apply { mkdirs() }
+        val frontFile = java.io.File(imgDir, "titled_front.jpg").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
+
+        val favCard = com.example.model.PosterCard(
+            id = "fav_titled",
+            title = "Attack on Titan",
+            frontPath = frontFile.absolutePath
+        )
+        val watchCard = com.example.model.PosterCard(
+            id = "watch_titled",
+            title = "Dark",
+            frontPath = frontFile.absolutePath
+        )
+
+        repo.saveState(
+            activeCategory = MediaCategory.ANIME,
+            categories = mapOf(
+                MediaCategory.ANIME to com.example.model.CategoryCollection(
+                    favorites = listOf(favCard),
+                    watching = listOf(watchCard)
+                )
+            ),
+            settings = com.example.model.PosterSettings()
+        )
+        val loaded = repo.loadState()
+        assertEquals("Attack on Titan", loaded.favorites.first().title)
+        assertEquals("Dark", loaded.watching.first().title)
+
+        val backupFile = java.io.File(context.cacheDir, "titled_backup.zip")
+        val uri = android.net.Uri.fromFile(backupFile)
+        repo.exportBackup(
+            destinationUri = uri,
+            favorites = listOf(favCard),
+            watching = listOf(watchCard),
+            settings = com.example.model.PosterSettings()
+        )
+        val imported = repo.importBackup(uri)!!
+        assertEquals("Attack on Titan", imported.favorites.first().title)
+        assertEquals("Dark", imported.watching.first().title)
+    }
+
+    @Test
+    fun `swipe to favorite preserves poster title from experience card`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = com.example.data.PosterRepository(context)
+        val watchCard = com.example.model.PosterCard(
+            id = "exp_titled_1",
+            title = "Solo Leveling",
+            frontPath = "/tmp/solo.jpg"
+        )
+        repo.saveState(
+            activeCategory = MediaCategory.ANIME,
+            categories = mapOf(
+                MediaCategory.ANIME to com.example.model.CategoryCollection(
+                    favorites = emptyList(),
+                    watching = listOf(watchCard)
+                )
+            ),
+            settings = com.example.model.PosterSettings()
+        )
+
+        val vm = createViewModel()
+        vm.favoriteWatchingCard("exp_titled_1")
+
+        val copiedFav = vm.uiState.value.favorites.first()
+        assertEquals("Solo Leveling", copiedFav.title)
+        assertEquals("exp_titled_1", copiedFav.sourceWatchingId)
+    }
+
+    @Test
+    fun `short tap on experience remove shows hold hint without removing card`() {
+        val vm = createViewModel()
+        val initialCount = vm.uiState.value.watching.size
+        assertTrue(initialCount > 0)
+
+        vm.showHoldToRemoveHint()
+        assertEquals(initialCount, vm.uiState.value.watching.size)
+        assertEquals("Press & hold Remove to delete card", vm.uiState.value.activeToast?.message)
+
+        vm.setLanguage(AppLanguage.HINGLISH)
+        vm.showHoldToRemoveHint()
+        assertEquals("Card hatane ke liye Remove press & hold karo", vm.uiState.value.activeToast?.message)
+    }
 }

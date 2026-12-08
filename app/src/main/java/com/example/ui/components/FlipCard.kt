@@ -1,25 +1,29 @@
 package com.example.ui.components
 
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -27,9 +31,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -39,9 +46,7 @@ import coil.request.ImageRequest
 import com.example.R
 import com.example.model.PosterCard
 import com.example.ui.theme.CrispText
-import com.example.ui.theme.GlassPanel
 import com.example.ui.theme.LocalSectionTheme
-import com.example.ui.theme.ObsidianBackground
 import java.io.File
 
 private val FlipEasing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1.0f)
@@ -64,14 +69,35 @@ fun FlipCard(
     reducedMotion: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongPressChange: (Boolean) -> Unit = {},
     frontOverlay: @Composable BoxScope.() -> Unit = {}
 ) {
     val density = LocalDensity.current.density
+    val haptic = LocalHapticFeedback.current
     val sectionTheme = LocalSectionTheme.current
     val glowPrimaryState = rememberUpdatedState(sectionTheme.glowPrimary)
     val glowSecondaryState = rememberUpdatedState(sectionTheme.glowSecondary)
     val glowAlphaState = rememberUpdatedState(sectionTheme.glowPrimaryAlpha)
     val isCenterState = rememberUpdatedState(isCenter)
+    val latestOnClick by rememberUpdatedState(onClick)
+    val latestOnLongPressChange by rememberUpdatedState(onLongPressChange)
+
+    var isHolding by remember(card.id) { mutableStateOf(false) }
+
+    DisposableEffect(card.id) {
+        onDispose {
+            if (isHolding) {
+                isHolding = false
+                latestOnLongPressChange(false)
+            }
+        }
+    }
+
+    val holdScale by animateFloatAsState(
+        targetValue = if (isHolding) 1.035f else 1f,
+        animationSpec = if (reducedMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
+        label = "hold_scale"
+    )
 
     val rotationYState = animateFloatAsState(
         targetValue = if (isFlipped) 180f else 0f,
@@ -84,7 +110,7 @@ fun FlipCard(
     )
 
     val showingBack by remember { derivedStateOf { rotationYState.value > 90f } }
-    val borderAlpha = if (isCenter) {
+    val borderAlpha = if (isCenter || isHolding) {
         sectionTheme.cardOutlineCenterAlpha
     } else {
         sectionTheme.cardOutlineSideAlpha
@@ -121,13 +147,15 @@ fun FlipCard(
                 }
             }
             .graphicsLayer {
+                scaleX = holdScale
+                scaleY = holdScale
                 rotationY = rotationYState.value
                 cameraDistance = 12f * density
             }
             .clip(CardShape)
             .background(sectionTheme.panelBg)
             .border(
-                width = if (isCenter) 1.7.dp else 1.2.dp,
+                width = if (isCenter || isHolding) 1.7.dp else 1.2.dp,
                 brush = Brush.linearGradient(
                     colors = listOf(
                         sectionTheme.cardOutlineSecondary.copy(alpha = borderAlpha),
@@ -136,11 +164,28 @@ fun FlipCard(
                 ),
                 shape = CardShape
             )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            )
+            .pointerInput(card.id) {
+                detectTapGestures(
+                    onPress = {
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            if (isHolding) {
+                                isHolding = false
+                                latestOnLongPressChange(false)
+                            }
+                        }
+                    },
+                    onLongPress = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        isHolding = true
+                        latestOnLongPressChange(true)
+                    },
+                    onTap = {
+                        latestOnClick()
+                    }
+                )
+            }
     ) {
         if (!showingBack) {
             // FRONT FACE

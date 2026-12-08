@@ -1,34 +1,61 @@
 package com.example.ui.components
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.example.R
 import com.example.model.PosterCard
 import com.example.ui.theme.LocalSectionTheme
 import kotlin.math.abs
@@ -71,6 +98,19 @@ fun Carousel(
     val density = LocalDensity.current
     val safeCenterIndex = centerIndex.coerceIn(0, cards.lastIndex)
     var dragDeltaPx by remember { mutableFloatStateOf(0f) }
+    var isDraggingCarousel by remember { mutableStateOf(false) }
+    var heldCardId by remember { mutableStateOf<String?>(null) }
+    val heldCard = remember(cards, heldCardId) { cards.firstOrNull { it.id == heldCardId } }
+
+    LaunchedEffect(heldCardId, heldCard) {
+        if (heldCardId != null && heldCard == null) {
+            heldCardId = null
+        }
+    }
+
+    LaunchedEffect(isDraggingCarousel, heldCard != null) {
+        onInteractionChange(isDraggingCarousel || heldCard != null)
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -80,7 +120,7 @@ fun Carousel(
                 detectHorizontalDragGestures(
                     onDragStart = {
                         dragDeltaPx = 0f
-                        onInteractionChange(true)
+                        isDraggingCarousel = true
                     },
                     onDragEnd = {
                         if (cards.size > 1) {
@@ -91,11 +131,11 @@ fun Carousel(
                             }
                         }
                         dragDeltaPx = 0f
-                        onInteractionChange(false)
+                        isDraggingCarousel = false
                     },
                     onDragCancel = {
                         dragDeltaPx = 0f
-                        onInteractionChange(false)
+                        isDraggingCarousel = false
                     },
                     onHorizontalDrag = { change, dragAmount ->
                         change.consume()
@@ -151,8 +191,12 @@ fun Carousel(
                     val isCenter = targetOffset == 0
                     val isSideCard = abs(targetOffset) == 1
                     val cardFlipped = if (isCenter) isCenterFlipped else true
+                    val isThisCardHeld = heldCardId == card.id
 
-                    val blurModifier = if (enableSideBlur && isSideCard && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val blurModifier = if (
+                        enableSideBlur && isSideCard && !isThisCardHeld &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    ) {
                         Modifier.blur(3.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
                     } else {
                         Modifier
@@ -160,7 +204,14 @@ fun Carousel(
 
                     Box(
                         modifier = Modifier
-                            .zIndex(if (isCenter) 3f else if (isSideCard) 2f else 1f)
+                            .zIndex(
+                                when {
+                                    isThisCardHeld -> 4f
+                                    isCenter -> 3f
+                                    isSideCard -> 2f
+                                    else -> 1f
+                                }
+                            )
                             .graphicsLayer {
                                 val currentOffset = animatedOffset.value
                                 val absOffset = abs(currentOffset)
@@ -200,6 +251,15 @@ fun Carousel(
                                     onSelectIndex(index)
                                 }
                             },
+                            onLongPressChange = { holding ->
+                                heldCardId = if (holding) {
+                                    card.id
+                                } else if (heldCardId == card.id) {
+                                    null
+                                } else {
+                                    heldCardId
+                                }
+                            },
                             frontOverlay = {
                                 if (isCenter) {
                                     centerFrontOverlay(card, cardWidth)
@@ -207,7 +267,7 @@ fun Carousel(
                             }
                         )
 
-                        if (!isCenter) {
+                        if (!isCenter && !isThisCardHeld) {
                             Box(
                                 modifier = Modifier
                                     .matchParentSize()
@@ -217,6 +277,87 @@ fun Carousel(
                     }
                 }
             }
+        }
+
+        val heldTitleText = heldCard?.let { card ->
+            when {
+                card.title.isNotBlank() -> card.title
+                card.frontPath != null || card.backPath != null -> stringResource(R.string.poster_name_custom)
+                else -> stringResource(R.string.poster_name_default)
+            }
+        }.orEmpty()
+
+        PosterNameFloatingPill(
+            visible = heldCard != null && heldTitleText.isNotBlank(),
+            title = heldTitleText,
+            reducedMotion = reducedMotion,
+            testTag = "${testTagPrefix}_poster_name_pill",
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 6.dp, start = 16.dp, end = 16.dp)
+                .zIndex(10f)
+        )
+    }
+}
+
+@Composable
+fun PosterNameFloatingPill(
+    visible: Boolean,
+    title: String,
+    reducedMotion: Boolean,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    val sectionTheme = LocalSectionTheme.current
+    val pillShape = RoundedCornerShape(16.dp)
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (reducedMotion) fadeIn(snap()) else fadeIn(tween(140)) + scaleIn(
+            initialScale = 0.92f,
+            animationSpec = tween(140)
+        ),
+        exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(110)) + scaleOut(
+            targetScale = 0.94f,
+            animationSpec = tween(110)
+        ),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier
+                .widthIn(min = 110.dp, max = 300.dp)
+                .shadow(10.dp, pillShape, clip = false)
+                .clip(pillShape)
+                .background(sectionTheme.panelBg.copy(alpha = 0.96f))
+                .border(
+                    width = 1.4.dp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            sectionTheme.cardOutlineSecondary,
+                            sectionTheme.cardOutline
+                        )
+                    ),
+                    shape = pillShape
+                )
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+                .testTag(testTag),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(sectionTheme.accentTint)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = sectionTheme.primaryText,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
