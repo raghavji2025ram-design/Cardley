@@ -62,7 +62,8 @@ data class ToastData(
 enum class MediaCategory {
     ANIME,
     SERIES,
-    MOVIE
+    MOVIE,
+    ANIMATED
 }
 
 data class CategoryCollection(

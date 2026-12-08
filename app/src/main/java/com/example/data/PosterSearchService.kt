@@ -20,7 +20,8 @@ import kotlin.math.abs
  * Fetches strictly separated 2:3 portrait posters from public HTTPS APIs without requiring an API key:
  * - ANIME: Only Anime (Anime Series, Anime Movies, OVAs, ONAs, Specials) via AniList + Jikan fallback.
  * - SERIES: Only non-anime TV Series via TVmaze + AniList cross-filter to strip dubbed/untagged anime.
- * - MOVIE: Only non-anime feature Movies via IMDb Suggestion CDN + iTunes Search (US + IN) + AniList cross-filter.
+ * - MOVIE: Only non-anime, non-cartoon feature Movies via IMDb Suggestion CDN + iTunes Search + AniList cross-filter.
+ * - ANIMATED: Only non-anime Animated Movies & Cartoon Series via iTunes Animation + TVmaze Animation + AniList cross-filter.
  */
 class PosterSearchService {
 
@@ -42,6 +43,7 @@ class PosterSearchService {
                 MediaCategory.ANIME -> searchAnime(trimmed)
                 MediaCategory.SERIES -> searchSeries(trimmed)
                 MediaCategory.MOVIE -> searchMovies(trimmed)
+                MediaCategory.ANIMATED -> searchAnimated(trimmed)
             }
             Result.success(items)
         } catch (e: Exception) {
@@ -287,6 +289,16 @@ class PosterSearchService {
         }
 
         val aniListMovies = aniListDeferred.await()
+        val animatedMovieTitles = (itunesUsRaw + itunesInRaw)
+            .filter {
+                it.primaryGenre.equals("Animation", ignoreCase = true) ||
+                    (it.primaryGenre.equals("Kids & Family", ignoreCase = true) &&
+                        hasAnimatedCue("${it.artistName} ${it.description}"))
+            }
+            .map { normalizeTitle(it.title) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+
         val seenKeys = HashSet<String>()
         val results = ArrayList<PosterSearchResult>(20)
 
@@ -299,7 +311,8 @@ class PosterSearchService {
                     releaseYear = candidate.yearInt,
                     width = candidate.width,
                     height = candidate.height,
-                    aniListAnimeMovies = aniListMovies
+                    aniListAnimeMovies = aniListMovies,
+                    animatedMovieTitles = animatedMovieTitles
                 )
             ) {
                 continue
@@ -346,6 +359,135 @@ class PosterSearchService {
                             subtitle = subtitle,
                             posterUrl = candidate.posterUrl,
                             category = MediaCategory.MOVIE
+                        )
+                    )
+                }
+                if (results.size >= 18) break
+            }
+        }
+        results
+    }
+
+    private suspend fun searchAnimated(query: String): List<PosterSearchResult> = coroutineScope {
+        val aniListDeferred = async {
+            runCatching {
+                fetchAniListTitleEntries(
+                    query = query,
+                    formats = listOf("TV", "TV_SHORT", "MOVIE", "OVA", "ONA", "SPECIAL")
+                )
+            }.getOrDefault(emptyList())
+        }
+        val itunesUsDeferred = async {
+            runCatching { queryItunesRawMovies(query, "US") }
+        }
+        val itunesInDeferred = async {
+            runCatching { queryItunesRawMovies(query, "IN") }
+        }
+        val tvmazeDeferred = async {
+            runCatching {
+                val encoded = URLEncoder.encode(query, "UTF-8")
+                JSONArray(httpGet("https://api.tvmaze.com/search/shows?q=$encoded"))
+            }
+        }
+
+        val itunesUsAttempt = itunesUsDeferred.await()
+        val itunesInAttempt = itunesInDeferred.await()
+        val tvmazeAttempt = tvmazeDeferred.await()
+
+        if (itunesUsAttempt.isFailure && itunesInAttempt.isFailure && tvmazeAttempt.isFailure) {
+            throw (itunesUsAttempt.exceptionOrNull()
+                ?: tvmazeAttempt.exceptionOrNull()
+                ?: IllegalStateException("Animated search failed"))
+        }
+
+        val aniListEntries = aniListDeferred.await()
+        val seenKeys = HashSet<String>()
+        val results = ArrayList<PosterSearchResult>(18)
+
+        val allItunes = itunesUsAttempt.getOrNull().orEmpty() + itunesInAttempt.getOrNull().orEmpty()
+        for (candidate in allItunes) {
+            if (!isAllowedAnimatedMovieItem(
+                    kind = candidate.kind,
+                    primaryGenreName = candidate.primaryGenre,
+                    artistName = candidate.artistName,
+                    title = candidate.title,
+                    releaseYear = candidate.yearInt,
+                    description = candidate.description,
+                    aniListAnimeEntries = aniListEntries
+                )
+            ) {
+                continue
+            }
+            val key = "${normalizeTitle(candidate.title)}_${candidate.yearStr ?: ""}"
+            if (seenKeys.add(key)) {
+                val subtitle = if (candidate.yearStr != null) {
+                    "Animated Movie • ${candidate.yearStr}"
+                } else {
+                    "Animated Movie"
+                }
+                results.add(
+                    PosterSearchResult(
+                        id = "itunes_anim_${candidate.trackId}",
+                        title = candidate.title,
+                        subtitle = subtitle,
+                        posterUrl = candidate.posterUrl,
+                        category = MediaCategory.ANIMATED
+                    )
+                )
+            }
+            if (results.size >= 14) break
+        }
+
+        val tvArray = tvmazeAttempt.getOrNull()
+        if (tvArray != null && results.size < 18) {
+            for (i in 0 until tvArray.length()) {
+                val show = tvArray.optJSONObject(i)?.optJSONObject("show") ?: continue
+                val imageObj = show.optJSONObject("image") ?: continue
+                val rawUrl = imageObj.optString("original").ifBlank { imageObj.optString("medium") }
+                val posterUrl = rawUrl.replace("http://", "https://")
+                if (!posterUrl.startsWith("https://")) continue
+
+                val title = show.optString("name").takeIf { it.isNotBlank() } ?: continue
+                val type = show.optString("type")
+                val language = show.optString("language")
+                val genresArray = show.optJSONArray("genres")
+                val genres = buildList {
+                    if (genresArray != null) {
+                        for (g in 0 until genresArray.length()) {
+                            val genre = genresArray.optString(g)
+                            if (genre.isNotBlank()) add(genre)
+                        }
+                    }
+                }
+                val yearStr = show.optString("premiered").takeIf { it.length >= 4 }?.substring(0, 4)
+                val yearInt = yearStr?.toIntOrNull()
+
+                if (!isAllowedAnimatedShow(
+                        type = type,
+                        language = language,
+                        genres = genres,
+                        title = title,
+                        premieredYear = yearInt,
+                        aniListAnimeEntries = aniListEntries
+                    )
+                ) {
+                    continue
+                }
+
+                val key = "${normalizeTitle(title)}_${yearStr ?: ""}"
+                if (seenKeys.add(key)) {
+                    val subtitle = if (yearStr != null) {
+                        "Animated Series • $yearStr"
+                    } else {
+                        "Animated Series"
+                    }
+                    results.add(
+                        PosterSearchResult(
+                            id = "tvmaze_anim_${show.optInt("id", i)}",
+                            title = title,
+                            subtitle = subtitle,
+                            posterUrl = posterUrl,
+                            category = MediaCategory.ANIMATED
                         )
                     )
                 }
@@ -574,7 +716,8 @@ class PosterSearchService {
         releaseYear: Int?,
         width: Int,
         height: Int,
-        aniListAnimeMovies: List<AniListTitleEntry>
+        aniListAnimeMovies: List<AniListTitleEntry>,
+        animatedMovieTitles: Set<String> = emptySet()
     ): Boolean {
         val isMovieKind = qid.equals("movie", ignoreCase = true) ||
             qid.equals("tvMovie", ignoreCase = true) ||
@@ -597,8 +740,12 @@ class PosterSearchService {
             return false
         }
 
+        val normTitle = normalizeTitle(title)
+        if (animatedMovieTitles.isNotEmpty() && normTitle in animatedMovieTitles) {
+            return false
+        }
+
         if (aniListAnimeMovies.isNotEmpty()) {
-            val normTitle = normalizeTitle(title)
             val matchesAnimeMovie = aniListAnimeMovies.any { entry ->
                 val titleHit = titlesMatch(normTitle, entry.englishNorm) ||
                     titlesMatch(normTitle, entry.romajiNorm)
@@ -626,15 +773,21 @@ class PosterSearchService {
         if (kind.isNotBlank() && !kind.equals("feature-movie", ignoreCase = true)) {
             return false
         }
-        if (primaryGenreName.equals("Anime", ignoreCase = true)) {
+        if (primaryGenreName.equals("Anime", ignoreCase = true) ||
+            primaryGenreName.equals("Animation", ignoreCase = true)
+        ) {
+            return false
+        }
+        if (primaryGenreName.equals("Kids & Family", ignoreCase = true) &&
+            hasAnimatedCue("$artistName $description")
+        ) {
             return false
         }
         val artistLower = artistName.lowercase()
         if (ANIME_CREATOR_KEYWORDS.any { it in artistLower }) {
             return false
         }
-        val isAnimationLikeGenre = primaryGenreName.equals("Animation", ignoreCase = true) ||
-            primaryGenreName.equals("Kids & Family", ignoreCase = true) ||
+        val isAnimationLikeGenre = primaryGenreName.equals("Kids & Family", ignoreCase = true) ||
             primaryGenreName.equals("Foreign", ignoreCase = true) ||
             primaryGenreName.equals("Action & Adventure", ignoreCase = true) ||
             primaryGenreName.equals("Sci-Fi & Fantasy", ignoreCase = true) ||
@@ -652,12 +805,88 @@ class PosterSearchService {
                 val yearClose = entry.seasonYear <= 0 ||
                     releaseYear == null ||
                     abs(releaseYear - entry.seasonYear) <= 2
-                yearClose || primaryGenreName.equals("Animation", ignoreCase = true) ||
-                    primaryGenreName.equals("Kids & Family", ignoreCase = true)
+                yearClose || primaryGenreName.equals("Kids & Family", ignoreCase = true)
             }
             if (matchesAnimeMovie) return false
         }
         return true
+    }
+
+    internal fun isAllowedAnimatedMovieItem(
+        kind: String,
+        primaryGenreName: String,
+        artistName: String,
+        title: String,
+        releaseYear: Int?,
+        description: String,
+        aniListAnimeEntries: List<AniListTitleEntry>
+    ): Boolean {
+        if (kind.isNotBlank() && !kind.equals("feature-movie", ignoreCase = true)) {
+            return false
+        }
+        if (primaryGenreName.equals("Anime", ignoreCase = true)) {
+            return false
+        }
+        val artistLower = artistName.lowercase()
+        if (ANIME_CREATOR_KEYWORDS.any { it in artistLower }) {
+            return false
+        }
+        if (ANIME_WORD_REGEX.containsMatchIn("$title $description")) {
+            return false
+        }
+        val isAnimatedCandidate = primaryGenreName.equals("Animation", ignoreCase = true) ||
+            (primaryGenreName.equals("Kids & Family", ignoreCase = true) &&
+                hasAnimatedCue("$title $artistName $description")) ||
+            hasAnimatedCue("$artistName $description")
+        if (!isAnimatedCandidate) {
+            return false
+        }
+        if (aniListAnimeEntries.isNotEmpty()) {
+            val normTitle = normalizeTitle(title)
+            val matchesAnime = aniListAnimeEntries.any { entry ->
+                val titleHit = titlesMatch(normTitle, entry.englishNorm) ||
+                    titlesMatch(normTitle, entry.romajiNorm)
+                if (!titleHit) return@any false
+                val yearClose = entry.seasonYear <= 0 ||
+                    releaseYear == null ||
+                    abs(releaseYear - entry.seasonYear) <= 2
+                yearClose || primaryGenreName.equals("Animation", ignoreCase = true)
+            }
+            if (matchesAnime) return false
+        }
+        return true
+    }
+
+    internal fun isAllowedAnimatedShow(
+        type: String,
+        language: String,
+        genres: List<String>,
+        title: String,
+        premieredYear: Int?,
+        aniListAnimeEntries: List<AniListTitleEntry>
+    ): Boolean {
+        if (!type.equals("Animation", ignoreCase = true)) return false
+        if (genres.any { it.equals("Anime", ignoreCase = true) }) return false
+        if (language.equals("Japanese", ignoreCase = true)) return false
+        if (ANIME_WORD_REGEX.containsMatchIn(title)) return false
+        if (aniListAnimeEntries.isNotEmpty()) {
+            val normTitle = normalizeTitle(title)
+            val matchedAnime = aniListAnimeEntries.any { entry ->
+                val titleHit = titlesMatch(normTitle, entry.englishNorm) ||
+                    titlesMatch(normTitle, entry.romajiNorm)
+                val yearClose = entry.seasonYear <= 0 ||
+                    premieredYear == null ||
+                    abs(premieredYear - entry.seasonYear) <= 2
+                titleHit && yearClose
+            }
+            if (matchedAnime) return false
+        }
+        return true
+    }
+
+    private fun hasAnimatedCue(text: String): Boolean {
+        val lower = text.lowercase()
+        return ANIMATED_CUES.any { it in lower }
     }
 
     private fun titlesMatch(a: String, b: String?): Boolean {
@@ -756,6 +985,18 @@ class PosterSearchService {
             "wit studio",
             "cloverworks",
             "a-1 pictures"
+        )
+        private val ANIMATED_CUES = listOf(
+            "animated",
+            "animation",
+            "cartoon",
+            "pixar",
+            "dreamworks",
+            "illumination",
+            "blue sky",
+            "sony pictures animation",
+            "walt disney animation",
+            "stop-motion"
         )
     }
 }

@@ -3,6 +3,7 @@
     <string name="category_anime">Anime</string>
     <string name="category_series">Series</string>
     <string name="category_movie">Movie</string>
+    <string name="category_animated">Animated</string>
     <string name="cd_toggle_category_menu">Toggle category options</string>
     <string name="section_favorites">Favorites</string>
     <string name="section_watching">Experience</string>
@@ -92,12 +93,16 @@
     <string name="search_hint_series_hi">TV series ka naam likho...</string>
     <string name="search_hint_movie">Search movie...</string>
     <string name="search_hint_movie_hi">Movie ka naam likho...</string>
+    <string name="search_hint_animated">Search animated movies &amp; cartoons...</string>
+    <string name="search_hint_animated_hi">Animated movie ya cartoon likho...</string>
     <string name="search_lock_anime">Anime Section • Anime Series &amp; Movies Only</string>
     <string name="search_lock_anime_hi">Sirf Anime • Anime Series aur Movies hi save honge</string>
     <string name="search_lock_series">Series Section • Series Only (No Anime)</string>
     <string name="search_lock_series_hi">Sirf Series • Sirf Series hi save hongi</string>
-    <string name="search_lock_movie">Movie Section • Movies Only (No Anime)</string>
-    <string name="search_lock_movie_hi">Sirf Movie • Sirf Movies hi save hongi</string>
+    <string name="search_lock_movie">Movie Section • Live-Action Movies Only</string>
+    <string name="search_lock_movie_hi">Sirf Movie • Live-Action Movies (Cartoon Alag)</string>
+    <string name="search_lock_animated">Animated Section • Cartoons &amp; Animated Only</string>
+    <string name="search_lock_animated_hi">Sirf Animated • Cartoons aur Animated hi save honge</string>
     <string name="search_idle_prompt">Type a title above to find 2:3 posters and swipe to add to Experience.</string>
     <string name="search_idle_prompt_hi">Upar naam likh ke search karo aur card swipe karke Experience me jodo.</string>
     <string name="search_empty_results">No 2:3 posters found. Try another name.</string>

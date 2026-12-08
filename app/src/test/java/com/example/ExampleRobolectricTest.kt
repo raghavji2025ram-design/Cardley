@@ -461,17 +461,22 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `section themes match Anime green, Series purple, and Movie black while settings stay shared`() {
+    fun `section themes match Anime sky blue, Series purple, Movie black, and Animated orange while settings stay shared`() {
         val animeTheme = com.example.ui.theme.sectionThemeFor(MediaCategory.ANIME)
         val seriesTheme = com.example.ui.theme.sectionThemeFor(MediaCategory.SERIES)
         val movieTheme = com.example.ui.theme.sectionThemeFor(MediaCategory.MOVIE)
+        val animatedTheme = com.example.ui.theme.sectionThemeFor(MediaCategory.ANIMATED)
 
-        assertEquals(com.example.ui.theme.AnimeCardLime, animeTheme.cardOutline)
-        assertEquals(com.example.ui.theme.AnimeCardEmerald, animeTheme.cardOutlineSecondary)
+        assertEquals(com.example.ui.theme.AnimeSkyOutlineLight, animeTheme.cardOutline)
+        assertEquals(com.example.ui.theme.AnimeSkyOutlineDeep, animeTheme.cardOutlineSecondary)
+        assertEquals(com.example.ui.theme.AnimeSkyBlue, animeTheme.accentFill)
         assertEquals(com.example.ui.theme.SeriesPurpleOutline, seriesTheme.cardOutline)
         assertEquals(com.example.ui.theme.MovieBlackOutline, movieTheme.cardOutline)
         assertEquals(com.example.ui.theme.SeriesPurple, seriesTheme.accentFill)
         assertEquals(com.example.ui.theme.MovieJetBlack, movieTheme.accentFill)
+        assertEquals(com.example.ui.theme.AnimatedOrangeOutline, animatedTheme.cardOutline)
+        assertEquals(com.example.ui.theme.AnimatedOrangeDeepGlow, animatedTheme.cardOutlineSecondary)
+        assertEquals(com.example.ui.theme.AnimatedOrange, animatedTheme.accentFill)
 
         val vm = createViewModel()
         vm.selectCategory(MediaCategory.SERIES)
@@ -480,6 +485,11 @@ class ExampleRobolectricTest {
         vm.setWatchingCardSize(WatchingCardSize.LARGE)
 
         vm.selectCategory(MediaCategory.MOVIE)
+        assertEquals(AppLanguage.HINGLISH, vm.uiState.value.settings.language)
+        assertFalse(vm.uiState.value.settings.soundEffects)
+        assertEquals(WatchingCardSize.LARGE, vm.uiState.value.settings.watchingCardSize)
+
+        vm.selectCategory(MediaCategory.ANIMATED)
         assertEquals(AppLanguage.HINGLISH, vm.uiState.value.settings.language)
         assertFalse(vm.uiState.value.settings.soundEffects)
         assertEquals(WatchingCardSize.LARGE, vm.uiState.value.settings.watchingCardSize)
@@ -495,25 +505,33 @@ class ExampleRobolectricTest {
         val animeLight = com.example.ui.theme.sectionThemeFor(MediaCategory.ANIME, AppThemeMode.LIGHT)
         val seriesLight = com.example.ui.theme.sectionThemeFor(MediaCategory.SERIES, AppThemeMode.LIGHT)
         val movieLight = com.example.ui.theme.sectionThemeFor(MediaCategory.MOVIE, AppThemeMode.LIGHT)
+        val animatedLight = com.example.ui.theme.sectionThemeFor(MediaCategory.ANIMATED, AppThemeMode.LIGHT)
         val animeDark = com.example.ui.theme.sectionThemeFor(MediaCategory.ANIME, AppThemeMode.DARK)
 
         assertTrue(animeLight.isLight)
         assertTrue(seriesLight.isLight)
         assertTrue(movieLight.isLight)
+        assertTrue(animatedLight.isLight)
         assertFalse(animeDark.isLight)
 
         assertEquals(com.example.ui.theme.LightAnimeScreenBg, animeLight.screenBg)
         assertEquals(com.example.ui.theme.LightSeriesScreenBg, seriesLight.screenBg)
         assertEquals(com.example.ui.theme.LightMovieScreenBg, movieLight.screenBg)
+        assertEquals(com.example.ui.theme.LightAnimatedScreenBg, animatedLight.screenBg)
 
-        assertEquals(com.example.ui.theme.AnimeCardLime, animeLight.cardOutline)
-        assertEquals(com.example.ui.theme.AnimeCardEmerald, animeLight.cardOutlineSecondary)
+        assertEquals(com.example.ui.theme.AnimeSkyOutlineLight, animeLight.cardOutline)
+        assertEquals(com.example.ui.theme.AnimeSkyOutlineDeep, animeLight.cardOutlineSecondary)
         assertEquals(com.example.ui.theme.SeriesPurpleOutline, seriesLight.cardOutline)
         assertEquals(com.example.ui.theme.MovieBlackOutline, movieLight.cardOutline)
+        assertEquals(com.example.ui.theme.AnimatedOrangeOutline, animatedLight.cardOutline)
+        assertEquals(com.example.ui.theme.AnimatedOrangeDeepGlow, animatedLight.cardOutlineSecondary)
 
         val vm = createViewModel()
         vm.selectCategory(MediaCategory.SERIES)
         vm.setThemeMode(AppThemeMode.LIGHT)
+
+        vm.selectCategory(MediaCategory.ANIMATED)
+        assertEquals(AppThemeMode.LIGHT, vm.uiState.value.settings.themeMode)
 
         vm.selectCategory(MediaCategory.MOVIE)
         assertEquals(AppThemeMode.LIGHT, vm.uiState.value.settings.themeMode)
@@ -609,5 +627,82 @@ class ExampleRobolectricTest {
         vm.setLanguage(AppLanguage.HINGLISH)
         vm.showHoldToRemoveHint()
         assertEquals("Card hatane ke liye Remove press & hold karo", vm.uiState.value.activeToast?.message)
+    }
+
+    @Test
+    fun `animated filter keeps cartoons separated from anime and live-action movies`() {
+        val service = com.example.data.PosterSearchService()
+        val aniListEntries = listOf(
+            com.example.data.PosterSearchService.AniListTitleEntry(
+                englishNorm = "yourname",
+                romajiNorm = "kiminonawa",
+                seasonYear = 2016
+            )
+        )
+
+        assertTrue(
+            service.isAllowedAnimatedMovieItem(
+                kind = "feature-movie",
+                primaryGenreName = "Animation",
+                artistName = "Bob Persichetti",
+                title = "Spider-Man: Into the Spider-Verse",
+                releaseYear = 2018,
+                description = "Teen Miles Morales becomes the Spider-Man of his universe.",
+                aniListAnimeEntries = aniListEntries
+            )
+        )
+        assertFalse(
+            service.isAllowedAnimatedMovieItem(
+                kind = "feature-movie",
+                primaryGenreName = "Action & Adventure",
+                artistName = "Anthony Russo",
+                title = "Avengers: Endgame",
+                releaseYear = 2019,
+                description = "The Avengers assemble once more.",
+                aniListAnimeEntries = aniListEntries
+            )
+        )
+        assertFalse(
+            service.isAllowedAnimatedMovieItem(
+                kind = "feature-movie",
+                primaryGenreName = "Animation",
+                artistName = "Makoto Shinkai",
+                title = "Your Name.",
+                releaseYear = 2016,
+                description = "Two teenagers share a profound connection.",
+                aniListAnimeEntries = aniListEntries
+            )
+        )
+        assertFalse(
+            service.isAllowedMovieItem(
+                kind = "feature-movie",
+                primaryGenreName = "Animation",
+                artistName = "Bob Persichetti",
+                title = "Spider-Man: Into the Spider-Verse",
+                releaseYear = 2018,
+                description = "Animated superhero adventure.",
+                aniListAnimeMovies = aniListEntries
+            )
+        )
+        assertTrue(
+            service.isAllowedAnimatedShow(
+                type = "Animation",
+                language = "English",
+                genres = listOf("Action", "Adventure"),
+                title = "Ben 10",
+                premieredYear = 2005,
+                aniListAnimeEntries = aniListEntries
+            )
+        )
+        assertFalse(
+            service.isAllowedAnimatedShow(
+                type = "Animation",
+                language = "Japanese",
+                genres = listOf("Action", "Anime"),
+                title = "Naruto",
+                premieredYear = 2002,
+                aniListAnimeEntries = aniListEntries
+            )
+        )
     }
 }

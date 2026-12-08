@@ -393,6 +393,7 @@ fun PosterSearchSheet(
                     MediaCategory.ANIME -> if (isHinglish) R.string.search_hint_anime_hi else R.string.search_hint_anime
                     MediaCategory.SERIES -> if (isHinglish) R.string.search_hint_series_hi else R.string.search_hint_series
                     MediaCategory.MOVIE -> if (isHinglish) R.string.search_hint_movie_hi else R.string.search_hint_movie
+                    MediaCategory.ANIMATED -> if (isHinglish) R.string.search_hint_animated_hi else R.string.search_hint_animated
                 }
                 SearchInputPill(
                     query = searchQuery,
@@ -611,6 +612,7 @@ private fun SearchLockedSectionPill(
         MediaCategory.ANIME -> if (isHinglish) R.string.search_lock_anime_hi else R.string.search_lock_anime
         MediaCategory.SERIES -> if (isHinglish) R.string.search_lock_series_hi else R.string.search_lock_series
         MediaCategory.MOVIE -> if (isHinglish) R.string.search_lock_movie_hi else R.string.search_lock_movie
+        MediaCategory.ANIMATED -> if (isHinglish) R.string.search_lock_animated_hi else R.string.search_lock_animated
     }
     Row(
         modifier = Modifier

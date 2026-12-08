@@ -96,6 +96,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -364,6 +365,7 @@ fun PosterBoxScreen(
                             MediaCategory.ANIME -> R.drawable.favorite_card_default_bg
                             MediaCategory.SERIES -> R.drawable.series_favorite_card_default_bg
                             MediaCategory.MOVIE -> R.drawable.movie_favorite_card_default_bg
+                            MediaCategory.ANIMATED -> R.drawable.animated_favorite_card_default_bg
                         }
 
                         Carousel(
@@ -456,6 +458,7 @@ fun PosterBoxScreen(
                             MediaCategory.ANIME -> R.drawable.watching_card_default_bg
                             MediaCategory.SERIES -> R.drawable.series_watching_card_default_bg
                             MediaCategory.MOVIE -> R.drawable.movie_watching_card_default_bg
+                            MediaCategory.ANIMATED -> R.drawable.animated_watching_card_default_bg
                         }
 
                         Carousel(
@@ -657,7 +660,7 @@ private fun PosterBoxHeader(
                     color = CrispText,
                     maxLines = 1,
                     softWrap = false,
-                    modifier = Modifier.padding(horizontal = 14.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp)
                 )
             }
         }
@@ -673,7 +676,7 @@ private fun PosterBoxHeader(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CategoryOptionButton(
@@ -699,6 +702,14 @@ private fun PosterBoxHeader(
                         testTag = "category_button_movie",
                         modifier = Modifier.weight(1f),
                         onClick = { onSelectCategory(MediaCategory.MOVIE) }
+                    )
+                    CategoryOptionButton(
+                        label = stringResource(R.string.category_animated),
+                        isSelected = activeCategory == MediaCategory.ANIMATED,
+                        enabled = isMenuOpen,
+                        testTag = "category_button_animated",
+                        modifier = Modifier.weight(1.34f),
+                        onClick = { onSelectCategory(MediaCategory.ANIMATED) }
                     )
                 }
             }
@@ -759,12 +770,15 @@ private fun CategoryOptionButton(
                 .background(containerColor)
                 .border(1.dp, borderColor, CircleShape)
                 .indication(optionInteractionSource, ripple())
-                .padding(horizontal = 4.dp),
+                .padding(horizontal = 3.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold
+                ),
                 color = textColor,
                 maxLines = 1,
                 softWrap = false,
