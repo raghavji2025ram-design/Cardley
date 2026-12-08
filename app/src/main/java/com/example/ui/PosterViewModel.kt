@@ -127,7 +127,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             )
         }
         if (didChange) {
-            playShuffleIfEnabled()
+            playSectionChangeIfEnabled()
             persistCurrentState()
         }
     }
@@ -150,7 +150,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         }
         if (didChange) {
             if (playSound) {
-                if (fromSwipe) playSwipeIfEnabled() else playMoveIfEnabled()
+                playCardScrollIfEnabled()
             }
             persistCurrentState()
         }
@@ -174,7 +174,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         }
         if (didChange) {
             if (playSound) {
-                if (fromSwipe) playSwipeIfEnabled() else playMoveIfEnabled()
+                playCardScrollIfEnabled()
             }
             persistCurrentState()
         }
@@ -218,7 +218,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         val currentState = _uiState.value
         val targetCategory = currentState.activeCategory
         val sourceCard = currentState.watching.find { it.id == cardId } ?: return
-        playSwipeIfEnabled()
+        playSwipeToFavoriteIfEnabled()
 
         val favoriteCopy = PosterCard(
             title = sourceCard.title,
@@ -266,7 +266,6 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                     resetWatchFlip = true
                 )
             }
-            if (removed) playMoveIfEnabled()
             persistCurrentState()
             pruneUnusedFiles()
         }
@@ -492,7 +491,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         val current = _uiState.value
         if (result.category != current.activeCategory) return
         if (result.id in current.addingSearchIds || result.id in current.addedSearchIds) return
-        playSwipeIfEnabled()
+        playSwipeToExperienceIfEnabled()
 
         _uiState.update { it.copy(addingSearchIds = it.addingSearchIds + result.id) }
         viewModelScope.launch {
@@ -548,7 +547,6 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                     addedSearchIds = state.addedSearchIds + result.id
                 )
             }
-            playMoveIfEnabled()
             persistCurrentState()
             pruneUnusedFiles()
             showToast(
@@ -587,7 +585,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
     fun setSoundEffects(enabled: Boolean) {
         updateSettings { it.copy(soundEffects = enabled) }
         if (enabled) {
-            soundPlayer.playMove()
+            soundPlayer.playCardScroll()
         }
     }
 
@@ -791,15 +789,27 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         return getApplication<Application>().getString(resId)
     }
 
-    private fun playMoveIfEnabled() {
+    private fun playCardScrollIfEnabled() {
         if (_uiState.value.settings.soundEffects) {
-            soundPlayer.playMove()
+            soundPlayer.playCardScroll()
         }
     }
 
-    private fun playSwipeIfEnabled() {
+    private fun playSectionChangeIfEnabled() {
         if (_uiState.value.settings.soundEffects) {
-            soundPlayer.playSwipe()
+            soundPlayer.playSectionChange()
+        }
+    }
+
+    private fun playSwipeToExperienceIfEnabled() {
+        if (_uiState.value.settings.soundEffects) {
+            soundPlayer.playSwipeToExperience()
+        }
+    }
+
+    private fun playSwipeToFavoriteIfEnabled() {
+        if (_uiState.value.settings.soundEffects) {
+            soundPlayer.playSwipeToFavorite()
         }
     }
 

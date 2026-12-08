@@ -8,18 +8,22 @@ import kotlin.random.Random
 
 /**
  * Low-latency SoundPool manager for tactile card sound effects:
- * - Move (sliding a card into center focus / dot tap)
- * - Swipe (flicking a carousel card or completing Swipe-to-Favorite / Swipe-to-Watching)
+ * - CardScrolling (scrolling / swiping / tapping cards in Favorites or Experience carousels)
+ * - ChangingSection (switching Anime / Series / Movie / Animated sections)
+ * - SwipeToExperience (completing Swipe to Experience in poster search)
+ * - SwipeToFavorite (completing Swipe to Favorite on an Experience card)
  * - Flip (3D card turn)
- * - Shuffle (switching Anime/Series/Movie decks or deck updates)
+ * - Shuffle (removing cards or restoring backup decks)
  */
 class CardSoundPlayer(context: Context) {
 
     private val soundPool: SoundPool?
     private val loadedIds = HashSet<Int>()
 
-    private var moveSoundId: Int = 0
-    private var swipeSoundId: Int = 0
+    private var cardScrollSoundId: Int = 0
+    private var sectionChangeSoundId: Int = 0
+    private var swipeToExperienceSoundId: Int = 0
+    private var swipeToFavoriteSoundId: Int = 0
     private var flipSoundId: Int = 0
     private var shuffleSoundId: Int = 0
 
@@ -31,7 +35,7 @@ class CardSoundPlayer(context: Context) {
                 .build()
 
             SoundPool.Builder()
-                .setMaxStreams(4)
+                .setMaxStreams(6)
                 .setAudioAttributes(attrs)
                 .build().apply {
                     setOnLoadCompleteListener { _, sampleId, status ->
@@ -39,20 +43,30 @@ class CardSoundPlayer(context: Context) {
                             loadedIds.add(sampleId)
                         }
                     }
-                    moveSoundId = load(context, R.raw.sfx_card_move, 1)
-                    swipeSoundId = load(context, R.raw.sfx_card_swipe, 1)
+                    cardScrollSoundId = load(context, R.raw.sfx_card_scrolling, 1)
+                    sectionChangeSoundId = load(context, R.raw.sfx_changing_section, 1)
+                    swipeToExperienceSoundId = load(context, R.raw.sfx_swipe_to_experience, 1)
+                    swipeToFavoriteSoundId = load(context, R.raw.sfx_swipe_to_favorite, 1)
                     flipSoundId = load(context, R.raw.sfx_card_flip, 1)
                     shuffleSoundId = load(context, R.raw.sfx_card_shuffle, 1)
                 }
         }.getOrNull()
     }
 
-    fun playMove() {
-        playInternal(moveSoundId, volume = 0.56f, pitchJitter = 0.04f)
+    fun playCardScroll() {
+        playInternal(cardScrollSoundId, volume = 0.76f, pitchJitter = 0.015f)
     }
 
-    fun playSwipe() {
-        playInternal(swipeSoundId, volume = 0.66f, pitchJitter = 0.04f)
+    fun playSectionChange() {
+        playInternal(sectionChangeSoundId, volume = 0.80f, pitchJitter = 0f)
+    }
+
+    fun playSwipeToExperience() {
+        playInternal(swipeToExperienceSoundId, volume = 0.84f, pitchJitter = 0f)
+    }
+
+    fun playSwipeToFavorite() {
+        playInternal(swipeToFavoriteSoundId, volume = 0.84f, pitchJitter = 0f)
     }
 
     fun playFlip() {
@@ -67,7 +81,11 @@ class CardSoundPlayer(context: Context) {
         if (soundId == 0) return
         val pool = soundPool ?: return
         runCatching {
-            val rate = 1f + (Random.nextFloat() * 2f - 1f) * pitchJitter
+            val rate = if (pitchJitter > 0f) {
+                1f + (Random.nextFloat() * 2f - 1f) * pitchJitter
+            } else {
+                1f
+            }
             // SoundPool silently ignores if still loading or plays immediately once ready
             if (loadedIds.isEmpty() || soundId in loadedIds) {
                 pool.play(soundId, volume, volume, 1, 0, rate)
