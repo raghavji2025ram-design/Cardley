@@ -106,6 +106,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.model.MediaCategory
 import com.example.model.PosterSearchResult
+import com.example.model.PosterVariant
 import com.example.model.SearchResultsState
 import com.example.ui.theme.CrispText
 import com.example.ui.theme.GlassPanel
@@ -129,15 +130,23 @@ fun PosterSearchSheet(
     resultsState: SearchResultsState,
     addedIds: Set<String>,
     addingIds: Set<String>,
+    selectedVariantTarget: PosterSearchResult? = null,
+    posterVariants: List<PosterVariant> = emptyList(),
+    selectedVariantUrl: String = "",
+    isLoadingVariants: Boolean = false,
     reducedMotion: Boolean,
     onDismiss: () -> Unit,
     onCategoryChange: (MediaCategory) -> Unit,
     onQueryChange: (String) -> Unit,
     onSubmitSearch: () -> Unit,
     onAddPosterToWatching: (PosterSearchResult) -> Unit,
+    onOpenVariants: (PosterSearchResult) -> Unit = {},
+    onSelectVariant: (String) -> Unit = {},
+    onCloseVariants: () -> Unit = {},
+    onAddSelectedVariant: () -> Unit = {},
     onPickGalleryPhoto: (() -> Unit)? = null
 ) {
-    BackHandler(enabled = isOpen) {
+    BackHandler(enabled = isOpen && selectedVariantTarget == null) {
         onDismiss()
     }
 
@@ -491,6 +500,7 @@ fun PosterSearchSheet(
                                     ) { index, item ->
                                         SearchPosterCard(
                                             result = item,
+                                            isHinglish = isHinglish,
                                             isAdded = item.id in addedIds,
                                             isAdding = item.id in addingIds,
                                             promptText = promptText,
@@ -498,6 +508,7 @@ fun PosterSearchSheet(
                                             addedText = addedText,
                                             reducedMotion = reducedMotion,
                                             testTag = "search_result_card_$index",
+                                            onOpenVariants = { onOpenVariants(item) },
                                             onLongPressChange = { holding ->
                                                 heldSearchResult = if (holding) {
                                                     item
@@ -527,6 +538,22 @@ fun PosterSearchSheet(
                     }
                 }
             }
+        }
+
+        if (isOpen) {
+            PosterVariantsModal(
+                target = selectedVariantTarget,
+                variants = posterVariants,
+                selectedVariantUrl = selectedVariantUrl,
+                isLoading = isLoadingVariants,
+                isAdded = selectedVariantTarget?.id in addedIds,
+                isAdding = selectedVariantTarget?.id in addingIds,
+                isHinglish = isHinglish,
+                reducedMotion = reducedMotion,
+                onSelectVariant = onSelectVariant,
+                onDismiss = onCloseVariants,
+                onAddSelectedVariant = onAddSelectedVariant
+            )
         }
     }
 }
@@ -708,6 +735,7 @@ private fun SearchStatusCard(
 @Composable
 private fun SearchPosterCard(
     result: PosterSearchResult,
+    isHinglish: Boolean,
     isAdded: Boolean,
     isAdding: Boolean,
     promptText: String,
@@ -715,12 +743,14 @@ private fun SearchPosterCard(
     addedText: String,
     reducedMotion: Boolean,
     testTag: String,
+    onOpenVariants: () -> Unit = {},
     onLongPressChange: (Boolean) -> Unit = {},
     onSwipedToWatching: () -> Unit
 ) {
     val sectionTheme = LocalSectionTheme.current
     val haptic = LocalHapticFeedback.current
     val latestOnLongPressChange by rememberUpdatedState(onLongPressChange)
+    val latestOnOpenVariants by rememberUpdatedState(onOpenVariants)
     var isHolding by remember(result.id) { mutableStateOf(false) }
 
     DisposableEffect(result.id) {
@@ -764,6 +794,9 @@ private fun SearchPosterCard(
             )
             .pointerInput(result.id) {
                 detectTapGestures(
+                    onTap = {
+                        latestOnOpenVariants()
+                    },
                     onPress = {
                         try {
                             tryAwaitRelease()
@@ -791,6 +824,39 @@ private fun SearchPosterCard(
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )
+
+        // Subtle Variants pill badge in top-right corner
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(7.dp)
+                .clip(CircleShape)
+                .background(ObsidianBackground.copy(alpha = 0.78f))
+                .border(0.9.dp, sectionTheme.accentTint.copy(alpha = 0.55f), CircleShape)
+                .clickable(onClick = latestOnOpenVariants)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+                .testTag("${testTag}_variants_badge"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_photo),
+                contentDescription = stringResource(R.string.cd_open_variants),
+                tint = sectionTheme.accentTint,
+                modifier = Modifier.size(12.dp)
+            )
+            Text(
+                text = stringResource(
+                    if (isHinglish) R.string.variants_chip_label_hi else R.string.variants_chip_label
+                ),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = CrispText,
+                maxLines = 1
+            )
+        }
 
         // Dark bottom scrim so title + swipe-to-watching pill stay crisp over bright artwork
         Box(
@@ -855,7 +921,7 @@ private fun SearchPosterCard(
  * LazyVerticalGrid works smoothly without false swipe triggers.
  */
 @Composable
-private fun SwipeToWatchingPill(
+internal fun SwipeToWatchingPill(
     resultId: String,
     cardWidth: Dp,
     isAdded: Boolean,

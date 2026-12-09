@@ -552,12 +552,20 @@ fun PosterBoxScreen(
             resultsState = uiState.searchResultsState,
             addedIds = uiState.addedSearchIds,
             addingIds = uiState.addingSearchIds,
+            selectedVariantTarget = uiState.selectedVariantTarget,
+            posterVariants = uiState.posterVariants,
+            selectedVariantUrl = uiState.selectedPosterVariantUrl,
+            isLoadingVariants = uiState.isLoadingPosterVariants,
             reducedMotion = reducedMotion,
             onDismiss = viewModel::closeSearch,
             onCategoryChange = viewModel::setSearchCategory,
             onQueryChange = viewModel::onSearchQueryChange,
             onSubmitSearch = viewModel::submitSearch,
             onAddPosterToWatching = viewModel::addSearchPosterToWatching,
+            onOpenVariants = viewModel::openPosterVariants,
+            onSelectVariant = viewModel::selectPosterVariant,
+            onCloseVariants = viewModel::closePosterVariants,
+            onAddSelectedVariant = viewModel::addSelectedPosterVariant,
             onPickGalleryPhoto = {
                 photoPickerLauncher.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)

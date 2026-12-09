@@ -17,6 +17,7 @@ import com.example.model.PosterBoxUiState
 import com.example.model.PosterCard
 import com.example.model.PosterSearchResult
 import com.example.model.PosterSettings
+import com.example.model.PosterVariant
 import com.example.model.RotationSpeed
 import com.example.model.SearchResultsState
 import com.example.model.ToastData
@@ -44,6 +45,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
 
     private var toastJob: Job? = null
     private var searchJob: Job? = null
+    private var variantsJob: Job? = null
 
     init {
         val loaded = repository.loadState()
@@ -426,11 +428,29 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
 
     fun closeSearch() {
         searchJob?.cancel()
-        _uiState.update { it.copy(isSearchOpen = false) }
+        variantsJob?.cancel()
+        _uiState.update {
+            it.copy(
+                isSearchOpen = false,
+                selectedVariantTarget = null,
+                posterVariants = emptyList(),
+                selectedPosterVariantUrl = "",
+                isLoadingPosterVariants = false
+            )
+        }
     }
 
     fun setSearchCategory(category: MediaCategory) {
-        _uiState.update { it.copy(searchCategory = category).withRecomputedAddedIds() }
+        variantsJob?.cancel()
+        _uiState.update {
+            it.copy(
+                searchCategory = category,
+                selectedVariantTarget = null,
+                posterVariants = emptyList(),
+                selectedPosterVariantUrl = "",
+                isLoadingPosterVariants = false
+            ).withRecomputedAddedIds()
+        }
         val query = _uiState.value.searchQuery
         if (query.isNotBlank()) {
             triggerSearch(query = query, category = category, debounceMs = 0L)
@@ -507,6 +527,66 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun openPosterVariants(result: PosterSearchResult) {
+        variantsJob?.cancel()
+        val initialVariant = PosterVariant(
+            id = "default",
+            label = "Default",
+            posterUrl = result.posterUrl
+        )
+        _uiState.update {
+            it.copy(
+                selectedVariantTarget = result,
+                posterVariants = listOf(initialVariant),
+                selectedPosterVariantUrl = result.posterUrl,
+                isLoadingPosterVariants = true
+            )
+        }
+        variantsJob = viewModelScope.launch {
+            val loaded = searchService.fetchPosterVariants(result)
+            _uiState.update { state ->
+                if (state.selectedVariantTarget?.id != result.id) {
+                    return@update state
+                }
+                val finalVariants = if (loaded.isEmpty()) listOf(initialVariant) else loaded
+                val preservedSelection = state.selectedPosterVariantUrl
+                    .takeIf { url -> finalVariants.any { it.posterUrl == url } }
+                    ?: finalVariants.first().posterUrl
+                state.copy(
+                    posterVariants = finalVariants,
+                    selectedPosterVariantUrl = preservedSelection,
+                    isLoadingPosterVariants = false
+                )
+            }
+        }
+    }
+
+    fun selectPosterVariant(posterUrl: String) {
+        _uiState.update { state ->
+            if (state.selectedVariantTarget == null) return@update state
+            state.copy(selectedPosterVariantUrl = posterUrl)
+        }
+    }
+
+    fun closePosterVariants() {
+        variantsJob?.cancel()
+        _uiState.update {
+            it.copy(
+                selectedVariantTarget = null,
+                posterVariants = emptyList(),
+                selectedPosterVariantUrl = "",
+                isLoadingPosterVariants = false
+            )
+        }
+    }
+
+    fun addSelectedPosterVariant() {
+        val state = _uiState.value
+        val target = state.selectedVariantTarget ?: return
+        val chosenUrl = state.selectedPosterVariantUrl.ifBlank { target.posterUrl }
+        addSearchPosterToWatching(target.copy(posterUrl = chosenUrl))
+    }
+
     fun addSearchPosterToWatching(result: PosterSearchResult) {
         val current = _uiState.value
         if (result.category != current.activeCategory) return
@@ -574,6 +654,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 syncedCategories[targetCategory] = updatedCol
 
                 val nextActiveCol = syncedCategories[targetCategory] ?: updatedCol
+                val clearVariants = state.selectedVariantTarget?.id == result.id
                 state.copy(
                     activeCategory = targetCategory,
                     categories = syncedCategories,
@@ -583,7 +664,11 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                     watchingCenterIndex = nextActiveCol.watchingCenterIndex,
                     isFavoritesCenterFlipped = false,
                     isWatchingCenterFlipped = false,
-                    addingSearchIds = state.addingSearchIds - result.id
+                    addingSearchIds = state.addingSearchIds - result.id,
+                    selectedVariantTarget = if (clearVariants) null else state.selectedVariantTarget,
+                    posterVariants = if (clearVariants) emptyList() else state.posterVariants,
+                    selectedPosterVariantUrl = if (clearVariants) "" else state.selectedPosterVariantUrl,
+                    isLoadingPosterVariants = if (clearVariants) false else state.isLoadingPosterVariants
                 ).withRecomputedAddedIds()
             }
             if (skippedAsDuplicate) {

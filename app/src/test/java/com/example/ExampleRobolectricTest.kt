@@ -958,4 +958,120 @@ class ExampleRobolectricTest {
             )
         )
     }
+
+    @Test
+    fun `poster variant parsers and url deduplication work accurately`() {
+        val service = com.example.data.PosterSearchService()
+
+        // iTunes regional CDN mirrors sharing the same UUID dedupe to identical keys
+        val usMirror = "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/aa/bb/cc/12345-uuid/600x900bb.jpg"
+        val jpMirror = "https://is3-ssl.mzstatic.com/image/thumb/Music115/v4/aa/bb/cc/12345-uuid/600x900bb.jpg"
+        val altArt = "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/dd/ee/ff/99999-uuid/600x900bb.jpg"
+        assertEquals(
+            service.normalizePosterDedupeKey(usMirror),
+            service.normalizePosterDedupeKey(jpMirror)
+        )
+        assertTrue(
+            service.normalizePosterDedupeKey(usMirror) !=
+                service.normalizePosterDedupeKey(altArt)
+        )
+
+        // IMDb variants with different _V1_ sizing tokens map to the same base asset
+        val imdbSmall = "https://m.media-amazon.com/images/M/MV5BMTk3NDE2NzI4NF5BMl5BanBnXkFtZTgw._V1_UX300_.jpg"
+        val imdbLarge = "https://m.media-amazon.com/images/M/MV5BMTk3NDE2NzI4NF5BMl5BanBnXkFtZTgw._V1_UX600_.jpg"
+        assertEquals(
+            service.normalizePosterDedupeKey(imdbSmall),
+            service.normalizePosterDedupeKey(imdbLarge)
+        )
+
+        // TVmaze parser keeps portrait posters and skips landscape/banners
+        val tvmazeImagesJson = """
+            [
+              {
+                "id": 10,
+                "type": "poster",
+                "main": true,
+                "resolutions": {
+                  "original": { "url": "http://static.tvmaze.com/uploads/images/original_untouched/1/10.jpg", "width": 680, "height": 1000 }
+                }
+              },
+              {
+                "id": 11,
+                "type": "poster",
+                "main": false,
+                "resolutions": {
+                  "original": { "url": "https://static.tvmaze.com/uploads/images/original_untouched/1/11.jpg", "width": 1200, "height": 675 }
+                }
+              },
+              {
+                "id": 12,
+                "type": "background",
+                "main": false,
+                "resolutions": {
+                  "original": { "url": "https://static.tvmaze.com/uploads/images/original_untouched/1/12.jpg", "width": 1920, "height": 1080 }
+                }
+              },
+              {
+                "id": 13,
+                "type": "poster",
+                "main": false,
+                "resolutions": {
+                  "original": { "url": "https://static.tvmaze.com/uploads/images/original_untouched/1/13.jpg", "width": 800, "height": 1200 }
+                }
+              }
+            ]
+        """.trimIndent()
+        val tvVariants = service.parseTvMazePosterImages(tvmazeImagesJson)
+        assertEquals(2, tvVariants.size)
+        assertEquals("Main Poster", tvVariants[0].label)
+        assertEquals("https://static.tvmaze.com/uploads/images/original_untouched/1/10.jpg", tvVariants[0].posterUrl)
+        assertEquals("https://static.tvmaze.com/uploads/images/original_untouched/1/13.jpg", tvVariants[1].posterUrl)
+
+        // Jikan pictures parser
+        val jikanPicsJson = """
+            {
+              "data": [
+                { "jpg": { "image_url": "https://cdn.myanimelist.net/images/anime/1/1.jpg", "large_image_url": "https://cdn.myanimelist.net/images/anime/1/1l.jpg" } },
+                { "jpg": { "image_url": "https://cdn.myanimelist.net/images/anime/1/2.jpg" } }
+              ]
+            }
+        """.trimIndent()
+        val jikanVariants = service.parseJikanPictures(jikanPicsJson)
+        assertEquals(2, jikanVariants.size)
+        assertEquals("https://cdn.myanimelist.net/images/anime/1/1l.jpg", jikanVariants[0].posterUrl)
+        assertEquals("https://cdn.myanimelist.net/images/anime/1/2.jpg", jikanVariants[1].posterUrl)
+    }
+
+    @Test
+    fun `viewModel selects and closes poster variants cleanly`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = PosterViewModel(app)
+
+        val target = com.example.model.PosterSearchResult(
+            id = "imdb_tt0848228",
+            title = "The Avengers",
+            subtitle = "Movie • 2012",
+            posterUrl = "https://example.com/poster_default.jpg",
+            category = MediaCategory.MOVIE
+        )
+
+        // Selecting while no target is open is a no-op
+        vm.selectPosterVariant("https://example.com/ignored.jpg")
+        assertTrue(vm.uiState.value.selectedVariantTarget == null)
+        assertEquals("", vm.uiState.value.selectedPosterVariantUrl)
+
+        vm.openPosterVariants(target)
+        assertEquals(target, vm.uiState.value.selectedVariantTarget)
+        assertEquals("https://example.com/poster_default.jpg", vm.uiState.value.selectedPosterVariantUrl)
+
+        vm.selectPosterVariant("https://example.com/poster_alt_2.jpg")
+        assertEquals("https://example.com/poster_alt_2.jpg", vm.uiState.value.selectedPosterVariantUrl)
+
+        vm.closePosterVariants()
+        assertTrue(vm.uiState.value.selectedVariantTarget == null)
+        assertTrue(vm.uiState.value.posterVariants.isEmpty())
+        assertEquals("", vm.uiState.value.selectedPosterVariantUrl)
+        assertFalse(vm.uiState.value.isLoadingPosterVariants)
+    }
 }
+

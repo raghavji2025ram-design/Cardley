@@ -85,6 +85,12 @@ data class PosterSearchResult(
     val category: MediaCategory
 )
 
+data class PosterVariant(
+    val id: String,
+    val label: String,
+    val posterUrl: String
+)
+
 sealed interface SearchResultsState {
     data object Idle : SearchResultsState
     data object Loading : SearchResultsState
@@ -102,6 +108,10 @@ data class PosterBoxUiState(
     val searchResultsState: SearchResultsState = SearchResultsState.Idle,
     val addedSearchIds: Set<String> = emptySet(),
     val addingSearchIds: Set<String> = emptySet(),
+    val selectedVariantTarget: PosterSearchResult? = null,
+    val posterVariants: List<PosterVariant> = emptyList(),
+    val selectedPosterVariantUrl: String = "",
+    val isLoadingPosterVariants: Boolean = false,
     val categories: Map<MediaCategory, CategoryCollection> = emptyMap(),
     val favorites: List<PosterCard> = emptyList(),
     val watching: List<PosterCard> = emptyList(),

@@ -2,6 +2,7 @@ package com.example.data
 
 import com.example.model.MediaCategory
 import com.example.model.PosterSearchResult
+import com.example.model.PosterVariant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -54,6 +55,225 @@ class PosterSearchService {
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    suspend fun fetchPosterVariants(result: PosterSearchResult): List<PosterVariant> = withContext(Dispatchers.IO) {
+        val variants = ArrayList<PosterVariant>(12)
+        val seenImageKeys = HashSet<String>()
+
+        fun addVariant(id: String, label: String, rawUrl: String) {
+            val httpsUrl = rawUrl.trim().replace("http://", "https://")
+            if (!httpsUrl.startsWith("https://")) return
+            val dedupeKey = normalizePosterDedupeKey(httpsUrl)
+            if (seenImageKeys.add(dedupeKey)) {
+                variants.add(PosterVariant(id = id, label = label, posterUrl = httpsUrl))
+            }
+        }
+
+        addVariant(id = "default", label = "Default", rawUrl = result.posterUrl)
+
+        val targetNorm = normalizeTitle(result.title)
+        val targetYear = YEAR_REGEX.find(result.subtitle)?.value?.toIntOrNull()
+
+        runCatching {
+            coroutineScope {
+                when (result.category) {
+                    MediaCategory.ANIME -> {
+                        val directMalId = result.id.removePrefix("jikan_")
+                            .takeIf { result.id.startsWith("jikan_") }
+                            ?.toIntOrNull()
+                        val aniListDeferred = async {
+                            runCatching { queryAniList(result.title) }.getOrDefault(emptyList())
+                        }
+                        val jikanSearchDeferred = async {
+                            runCatching { queryJikanAnime(result.title) }.getOrDefault(emptyList())
+                        }
+                        val directPicturesDeferred = if (directMalId != null) {
+                            async {
+                                runCatching { queryJikanAnimePictures(directMalId) }.getOrDefault(emptyList())
+                            }
+                        } else {
+                            null
+                        }
+
+                        aniListDeferred.await()
+                            .filter { titlesLooseMatch(normalizeTitle(it.title), targetNorm) }
+                            .forEachIndexed { idx, item ->
+                                addVariant("anilist_var_${idx}_${item.id}", "AniList Poster", item.posterUrl)
+                            }
+
+                        val jikanMatches = jikanSearchDeferred.await()
+                            .filter { titlesLooseMatch(normalizeTitle(it.title), targetNorm) }
+                        jikanMatches.forEachIndexed { idx, item ->
+                            addVariant("jikan_var_${idx}_${item.id}", "MAL Key Art", item.posterUrl)
+                        }
+
+                        val resolvedMalId = directMalId ?: jikanMatches.firstOrNull()
+                            ?.id
+                            ?.removePrefix("jikan_")
+                            ?.toIntOrNull()
+
+                        val jikanPictures = directPicturesDeferred?.await()
+                            ?: if (resolvedMalId != null) {
+                                runCatching { queryJikanAnimePictures(resolvedMalId) }.getOrDefault(emptyList())
+                            } else {
+                                emptyList()
+                            }
+                        jikanPictures.forEachIndexed { idx, variant ->
+                            addVariant(variant.id, "Official Art ${idx + 1}", variant.posterUrl)
+                        }
+                    }
+
+                    MediaCategory.SERIES -> {
+                        val directShowId = result.id.removePrefix("tvmaze_")
+                            .takeIf { result.id.startsWith("tvmaze_") }
+                            ?.toIntOrNull()
+                        val imdbDeferred = async {
+                            runCatching { queryImdbRawMovies(result.title) }.getOrDefault(emptyList())
+                        }
+                        val showId = directShowId ?: runCatching {
+                            val encoded = URLEncoder.encode(result.title, "UTF-8")
+                            val arr = JSONArray(httpGet("https://api.tvmaze.com/search/shows?q=$encoded"))
+                            var foundId: Int? = null
+                            for (i in 0 until arr.length()) {
+                                val show = arr.optJSONObject(i)?.optJSONObject("show") ?: continue
+                                if (titlesLooseMatch(normalizeTitle(show.optString("name")), targetNorm)) {
+                                    foundId = show.optInt("id", 0).takeIf { it > 0 }
+                                    break
+                                }
+                            }
+                            foundId
+                        }.getOrNull()
+
+                        if (showId != null) {
+                            runCatching { queryTvMazePosterImages(showId) }
+                                .getOrDefault(emptyList())
+                                .forEach { variant ->
+                                    addVariant(variant.id, variant.label, variant.posterUrl)
+                                }
+                        }
+
+                        imdbDeferred.await()
+                            .filter { item ->
+                                (item.qid.equals("tvSeries", true) ||
+                                    item.qid.equals("tvMiniSeries", true) ||
+                                    item.q.contains("series", ignoreCase = true)) &&
+                                    (item.width == 0 || item.height == 0 || item.height > item.width) &&
+                                    titlesLooseMatch(normalizeTitle(item.title), targetNorm) &&
+                                    yearsClose(item.yearInt, targetYear)
+                            }
+                            .forEach { item ->
+                                addVariant("imdb_var_${item.imdbId}", "IMDb Poster", item.posterUrl)
+                            }
+                    }
+
+                    MediaCategory.MOVIE -> {
+                        val imdbDeferred = async {
+                            runCatching { queryImdbRawMovies(result.title) }.getOrDefault(emptyList())
+                        }
+                        val regionJobs = VARIANT_ITUNES_REGIONS.map { (country, label) ->
+                            country to async {
+                                runCatching { queryItunesRawMovies(result.title, country, limit = 15) }
+                                    .getOrDefault(emptyList())
+                            }
+                        }
+
+                        imdbDeferred.await()
+                            .filter { item ->
+                                (item.qid.equals("movie", true) || item.qid.equals("tvMovie", true)) &&
+                                    (item.width == 0 || item.height == 0 || item.height > item.width) &&
+                                    titlesLooseMatch(normalizeTitle(item.title), targetNorm) &&
+                                    yearsClose(item.yearInt, targetYear)
+                            }
+                            .forEach { item ->
+                                val yrLabel = item.yearStr?.let { "IMDb ($it)" } ?: "IMDb Poster"
+                                addVariant("imdb_var_${item.imdbId}", yrLabel, item.posterUrl)
+                            }
+
+                        regionJobs.forEach { (country, deferred) ->
+                            deferred.await()
+                                .filter { item ->
+                                    !item.primaryGenre.equals("Animation", ignoreCase = true) &&
+                                        !item.primaryGenre.equals("Anime", ignoreCase = true) &&
+                                        titlesLooseMatch(normalizeTitle(item.title), targetNorm) &&
+                                        yearsClose(item.yearInt, targetYear)
+                                }
+                                .forEach { item ->
+                                    addVariant(
+                                        id = "itunes_${country}_${item.trackId}",
+                                        label = labelForRegion(country),
+                                        rawUrl = item.posterUrl
+                                    )
+                                }
+                        }
+                    }
+
+                    MediaCategory.ANIMATED -> {
+                        val isShowResult = result.id.startsWith("tvmaze_anim_") ||
+                            result.subtitle.contains("Series", ignoreCase = true)
+                        if (isShowResult) {
+                            val showId = result.id.removePrefix("tvmaze_anim_").toIntOrNull()
+                            if (showId != null) {
+                                runCatching { queryTvMazePosterImages(showId) }
+                                    .getOrDefault(emptyList())
+                                    .forEach { variant ->
+                                        addVariant(variant.id, variant.label, variant.posterUrl)
+                                    }
+                            }
+                            runCatching { queryImdbRawMovies(result.title) }
+                                .getOrDefault(emptyList())
+                                .filter { item ->
+                                    (item.qid.equals("tvSeries", true) || item.qid.equals("tvMiniSeries", true)) &&
+                                        (item.width == 0 || item.height == 0 || item.height > item.width) &&
+                                        titlesLooseMatch(normalizeTitle(item.title), targetNorm) &&
+                                        yearsClose(item.yearInt, targetYear)
+                                }
+                                .forEach { item ->
+                                    addVariant("imdb_var_${item.imdbId}", "IMDb Poster", item.posterUrl)
+                                }
+                        } else {
+                            val imdbDeferred = async {
+                                runCatching { queryImdbRawMovies(result.title) }.getOrDefault(emptyList())
+                            }
+                            val regionJobs = VARIANT_ITUNES_REGIONS.map { (country, _) ->
+                                country to async {
+                                    runCatching { queryItunesRawMovies(result.title, country, limit = 15) }
+                                        .getOrDefault(emptyList())
+                                }
+                            }
+
+                            imdbDeferred.await()
+                                .filter { item ->
+                                    (item.qid.equals("movie", true) || item.qid.equals("tvMovie", true)) &&
+                                        (item.width == 0 || item.height == 0 || item.height > item.width) &&
+                                        titlesLooseMatch(normalizeTitle(item.title), targetNorm) &&
+                                        yearsClose(item.yearInt, targetYear)
+                                }
+                                .forEach { item ->
+                                    addVariant("imdb_anim_var_${item.imdbId}", "IMDb Poster", item.posterUrl)
+                                }
+
+                            regionJobs.forEach { (country, deferred) ->
+                                deferred.await()
+                                    .filter { item ->
+                                        !item.primaryGenre.equals("Anime", ignoreCase = true) &&
+                                            titlesLooseMatch(normalizeTitle(item.title), targetNorm) &&
+                                            yearsClose(item.yearInt, targetYear)
+                                    }
+                                    .forEach { item ->
+                                        addVariant(
+                                            id = "itunes_anim_${country}_${item.trackId}",
+                                            label = labelForRegion(country),
+                                            rawUrl = item.posterUrl
+                                        )
+                                    }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        variants.take(12)
     }
 
     private fun searchAnime(query: String): List<PosterSearchResult> {
@@ -758,6 +978,63 @@ class PosterSearchService {
         return list
     }
 
+    private fun queryJikanAnimePictures(malId: Int): List<PosterVariant> {
+        val responseText = httpGet("https://api.jikan.moe/v4/anime/$malId/pictures")
+        return parseJikanPictures(responseText)
+    }
+
+    internal fun parseJikanPictures(responseText: String): List<PosterVariant> {
+        val root = JSONObject(responseText)
+        val data = root.optJSONArray("data") ?: return emptyList()
+        val list = ArrayList<PosterVariant>(data.length())
+        for (i in 0 until data.length()) {
+            val jpg = data.optJSONObject(i)?.optJSONObject("jpg") ?: continue
+            val url = jpg.optString("large_image_url").ifBlank { jpg.optString("image_url") }
+            if (!url.startsWith("https://")) continue
+            list.add(
+                PosterVariant(
+                    id = "jikan_pic_$i",
+                    label = "Official Art ${i + 1}",
+                    posterUrl = url
+                )
+            )
+        }
+        return list
+    }
+
+    private fun queryTvMazePosterImages(showId: Int): List<PosterVariant> {
+        val responseText = httpGet("https://api.tvmaze.com/shows/$showId/images")
+        return parseTvMazePosterImages(responseText)
+    }
+
+    internal fun parseTvMazePosterImages(responseText: String): List<PosterVariant> {
+        val array = JSONArray(responseText)
+        val list = ArrayList<PosterVariant>(array.length())
+        var posterCount = 0
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            if (!item.optString("type").equals("poster", ignoreCase = true)) continue
+            val original = item.optJSONObject("resolutions")?.optJSONObject("original") ?: continue
+            val w = original.optInt("width", 0)
+            val h = original.optInt("height", 0)
+            if (w > 0 && h > 0 && w >= h) continue
+            val rawUrl = original.optString("url")
+            val httpsUrl = rawUrl.replace("http://", "https://")
+            if (!httpsUrl.startsWith("https://")) continue
+            posterCount += 1
+            val isMain = item.optBoolean("main", false)
+            val label = if (isMain) "Main Poster" else "Poster #$posterCount"
+            list.add(
+                PosterVariant(
+                    id = "tvmaze_img_${item.optInt("id", i)}",
+                    label = label,
+                    posterUrl = httpsUrl
+                )
+            )
+        }
+        return list
+    }
+
     private fun queryWikipediaAnimatedFilms(query: String): List<AnimatedTitleEntry> {
         val searchTerm = if (hasAnimatedCue(query)) "$query film" else "$query animated film"
         val encoded = URLEncoder.encode(searchTerm, "UTF-8")
@@ -1186,6 +1463,31 @@ class PosterSearchService {
         return ANIMATED_CUES.any { it in lower }
     }
 
+    internal fun normalizePosterDedupeKey(url: String): String {
+        val lower = url.trim().lowercase()
+        if ("mzstatic.com/image/thumb/" in lower) {
+            return "mzstatic:" + lower.substringAfter("/image/thumb/").substringBeforeLast("/")
+        }
+        if ("/images/m/" in lower) {
+            return "imdb:" + lower.substringAfter("/images/m/").substringBefore("._v1_")
+        }
+        return lower.substringAfter("://").substringBefore("?")
+    }
+
+    private fun titlesLooseMatch(a: String, b: String): Boolean {
+        if (a.isBlank() || b.isBlank()) return false
+        if (a == b) return true
+        return minOf(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a))
+    }
+
+    private fun yearsClose(a: Int?, b: Int?): Boolean {
+        return a == null || b == null || abs(a - b) <= 2
+    }
+
+    private fun labelForRegion(countryCode: String): String {
+        return VARIANT_ITUNES_REGIONS.firstOrNull { it.first == countryCode }?.second ?: "Store Poster"
+    }
+
     private fun titlesMatch(a: String, b: String?): Boolean {
         if (b.isNullOrBlank() || a.isBlank()) return false
         if (a == b) return true
@@ -1257,6 +1559,14 @@ class PosterSearchService {
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
         private val IMDB_IMAGE_SUFFIX_REGEX = Regex("\\._V1_[^.]*\\.")
         private val ANIME_WORD_REGEX = Regex("\\banime\\b", RegexOption.IGNORE_CASE)
+        private val VARIANT_ITUNES_REGIONS = listOf(
+            "US" to "US Poster",
+            "GB" to "UK Poster",
+            "IN" to "India Poster",
+            "JP" to "Japan Poster",
+            "FR" to "France Poster",
+            "DE" to "Germany Poster"
+        )
         private val EXCLUDED_TV_TYPES = setOf(
             "News",
             "Talk Show",
