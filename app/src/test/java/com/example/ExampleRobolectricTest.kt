@@ -1073,5 +1073,97 @@ class ExampleRobolectricTest {
         assertEquals("", vm.uiState.value.selectedPosterVariantUrl)
         assertFalse(vm.uiState.value.isLoadingPosterVariants)
     }
+
+    @Test
+    fun `justWatch, tvmaze seasons, kitsu, and shikimori variant parsers produce clean multi-poster lists`() {
+        val service = com.example.data.PosterSearchService()
+
+        // JustWatch dedupe normalizes across different slugs/sizes with same poster id
+        val jw1 = "https://images.justwatch.com/poster/118339636/s718/avengers-endgame.jpg"
+        val jw2 = "https://images.justwatch.com/poster/118339636/s592/avengers-4.jpg"
+        val jwDiff = "https://images.justwatch.com/poster/240293309/s718/abenziyazu-endogemu.jpg"
+        assertEquals(service.normalizePosterDedupeKey(jw1), service.normalizePosterDedupeKey(jw2))
+        assertTrue(service.normalizePosterDedupeKey(jw1) != service.normalizePosterDedupeKey(jwDiff))
+
+        // JustWatch regional + seasons parser
+        val jwJson = """
+            {
+              "data": {
+                "popularTitles": {
+                  "edges": [
+                    {
+                      "node": {
+                        "id": "ts100",
+                        "objectType": "SHOW",
+                        "main": { "title": "Breaking Bad", "originalReleaseYear": 2008, "posterUrl": "/poster/101/{profile}/breaking-bad.{format}" },
+                        "us": { "posterUrl": "/poster/101/{profile}/breaking-bad.{format}" },
+                        "jp": { "posterUrl": "/poster/202/{profile}/breaking-bad-jp.{format}" },
+                        "fr": { "posterUrl": "/poster/303/{profile}/breaking-bad-fr.{format}" },
+                        "seasons": [
+                          { "content": { "posterUrl": "/poster/401/{profile}/season-1.{format}" } },
+                          { "content": { "posterUrl": "/poster/402/{profile}/season-2.{format}" } }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+        val jwVariants = service.parseJustWatchPosterVariants(
+            responseText = jwJson,
+            targetNorm = "breakingbad",
+            expectedYear = 2008,
+            preferShow = true,
+            preferMovie = false
+        )
+        assertEquals(5, jwVariants.size)
+        assertEquals("https://images.justwatch.com/poster/101/s718/breaking-bad.jpg", jwVariants[0].posterUrl)
+        assertEquals("https://images.justwatch.com/poster/202/s718/breaking-bad-jp.jpg", jwVariants[1].posterUrl)
+        assertEquals("Season 2", jwVariants[4].label)
+
+        // TVmaze seasons parser
+        val seasonsJson = """
+            [
+              { "id": 1, "number": 1, "image": { "original": "http://static.tvmaze.com/uploads/images/original_untouched/1/s1.jpg" } },
+              { "id": 2, "number": 2, "image": { "original": "https://static.tvmaze.com/uploads/images/original_untouched/1/s2.jpg" } }
+            ]
+        """.trimIndent()
+        val seasonVariants = service.parseTvMazeSeasonPosters(seasonsJson)
+        assertEquals(2, seasonVariants.size)
+        assertEquals("Season 1", seasonVariants[0].label)
+        assertEquals("https://static.tvmaze.com/uploads/images/original_untouched/1/s1.jpg", seasonVariants[0].posterUrl)
+
+        // Kitsu parser
+        val kitsuJson = """
+            {
+              "data": [
+                {
+                  "id": "1555",
+                  "attributes": {
+                    "canonicalTitle": "Naruto Shippuden",
+                    "startDate": "2007-02-15",
+                    "titles": { "en": "Naruto: Shippuden" },
+                    "posterImage": { "original": "https://media.kitsu.app/anime/poster_images/1555/original.jpg" }
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val kitsuVariants = service.parseKitsuPosters(kitsuJson, targetNorm = "narutoshippuden", targetYear = 2007)
+        assertEquals(1, kitsuVariants.size)
+        assertEquals("https://media.kitsu.app/anime/poster_images/1555/original.jpg", kitsuVariants[0].posterUrl)
+
+        // Shikimori parser
+        val shikimoriJson = """
+            [
+              { "id": 20, "name": "Naruto", "image": { "original": "/system/animes/original/20.jpg" } }
+            ]
+        """.trimIndent()
+        val shikimoriVariants = service.parseShikimoriPosters(shikimoriJson, targetNorm = "naruto")
+        assertEquals(1, shikimoriVariants.size)
+        assertEquals("https://shikimori.one/system/animes/original/20.jpg", shikimoriVariants[0].posterUrl)
+    }
 }
+
 

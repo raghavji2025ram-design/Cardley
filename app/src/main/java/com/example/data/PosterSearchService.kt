@@ -58,7 +58,7 @@ class PosterSearchService {
     }
 
     suspend fun fetchPosterVariants(result: PosterSearchResult): List<PosterVariant> = withContext(Dispatchers.IO) {
-        val variants = ArrayList<PosterVariant>(12)
+        val variants = ArrayList<PosterVariant>(16)
         val seenImageKeys = HashSet<String>()
 
         fun addVariant(id: String, label: String, rawUrl: String) {
@@ -74,16 +74,51 @@ class PosterSearchService {
 
         val targetNorm = normalizeTitle(result.title)
         val targetYear = YEAR_REGEX.find(result.subtitle)?.value?.toIntOrNull()
+        val isShowType = result.category == MediaCategory.SERIES ||
+            result.id.startsWith("tvmaze_") ||
+            result.subtitle.contains("Series", ignoreCase = true)
 
         runCatching {
             coroutineScope {
+                val justWatchDeferred = async {
+                    runCatching {
+                        queryJustWatchPosterVariants(
+                            title = result.title,
+                            expectedYear = targetYear,
+                            preferShow = isShowType,
+                            preferMovie = !isShowType && result.category != MediaCategory.ANIME
+                        )
+                    }.getOrDefault(emptyList())
+                }
+
                 when (result.category) {
                     MediaCategory.ANIME -> {
                         val directMalId = result.id.removePrefix("jikan_")
                             .takeIf { result.id.startsWith("jikan_") }
                             ?.toIntOrNull()
-                        val aniListDeferred = async {
+                        val directAniListId = result.id.removePrefix("anilist_")
+                            .takeIf { result.id.startsWith("anilist_") }
+                            ?.toIntOrNull()
+
+                        val aniListMediaDeferred = if (directAniListId != null) {
+                            async {
+                                runCatching { queryAniListMediaById(directAniListId) }.getOrNull()
+                            }
+                        } else {
+                            null
+                        }
+                        val aniListSearchDeferred = async {
                             runCatching { queryAniList(result.title) }.getOrDefault(emptyList())
+                        }
+                        val kitsuDeferred = async {
+                            runCatching {
+                                queryKitsuAnimePosters(result.title, targetNorm, targetYear)
+                            }.getOrDefault(emptyList())
+                        }
+                        val shikimoriDeferred = async {
+                            runCatching {
+                                queryShikimoriAnimePosters(result.title, targetNorm)
+                            }.getOrDefault(emptyList())
                         }
                         val jikanSearchDeferred = async {
                             runCatching { queryJikanAnime(result.title) }.getOrDefault(emptyList())
@@ -96,7 +131,22 @@ class PosterSearchService {
                             null
                         }
 
-                        aniListDeferred.await()
+                        justWatchDeferred.await().forEach { v ->
+                            addVariant(v.id, v.label, v.posterUrl)
+                        }
+                        kitsuDeferred.await().forEach { v ->
+                            addVariant(v.id, v.label, v.posterUrl)
+                        }
+                        shikimoriDeferred.await().forEach { v ->
+                            addVariant(v.id, v.label, v.posterUrl)
+                        }
+
+                        val aniListMedia = aniListMediaDeferred?.await()
+                        if (aniListMedia != null && !aniListMedia.posterUrl.isNullOrBlank()) {
+                            addVariant("anilist_main_${directAniListId}", "AniList HD", aniListMedia.posterUrl)
+                        }
+
+                        aniListSearchDeferred.await()
                             .filter { titlesLooseMatch(normalizeTitle(it.title), targetNorm) }
                             .forEachIndexed { idx, item ->
                                 addVariant("anilist_var_${idx}_${item.id}", "AniList Poster", item.posterUrl)
@@ -108,10 +158,12 @@ class PosterSearchService {
                             addVariant("jikan_var_${idx}_${item.id}", "MAL Key Art", item.posterUrl)
                         }
 
-                        val resolvedMalId = directMalId ?: jikanMatches.firstOrNull()
-                            ?.id
-                            ?.removePrefix("jikan_")
-                            ?.toIntOrNull()
+                        val resolvedMalId = directMalId
+                            ?: aniListMedia?.malId
+                            ?: jikanMatches.firstOrNull()
+                                ?.id
+                                ?.removePrefix("jikan_")
+                                ?.toIntOrNull()
 
                         val jikanPictures = directPicturesDeferred?.await()
                             ?: if (resolvedMalId != null) {
@@ -131,29 +183,43 @@ class PosterSearchService {
                         val imdbDeferred = async {
                             runCatching { queryImdbRawMovies(result.title) }.getOrDefault(emptyList())
                         }
-                        val showId = directShowId ?: runCatching {
-                            val encoded = URLEncoder.encode(result.title, "UTF-8")
-                            val arr = JSONArray(httpGet("https://api.tvmaze.com/search/shows?q=$encoded"))
-                            var foundId: Int? = null
-                            for (i in 0 until arr.length()) {
-                                val show = arr.optJSONObject(i)?.optJSONObject("show") ?: continue
-                                if (titlesLooseMatch(normalizeTitle(show.optString("name")), targetNorm)) {
-                                    foundId = show.optInt("id", 0).takeIf { it > 0 }
-                                    break
+                        val showIdDeferred = async {
+                            directShowId ?: runCatching {
+                                val encoded = URLEncoder.encode(result.title, "UTF-8")
+                                val arr = JSONArray(httpGet("https://api.tvmaze.com/search/shows?q=$encoded"))
+                                var foundId: Int? = null
+                                for (i in 0 until arr.length()) {
+                                    val show = arr.optJSONObject(i)?.optJSONObject("show") ?: continue
+                                    if (titlesLooseMatch(normalizeTitle(show.optString("name")), targetNorm)) {
+                                        foundId = show.optInt("id", 0).takeIf { it > 0 }
+                                        break
+                                    }
                                 }
-                            }
-                            foundId
-                        }.getOrNull()
-
-                        if (showId != null) {
-                            runCatching { queryTvMazePosterImages(showId) }
-                                .getOrDefault(emptyList())
-                                .forEach { variant ->
-                                    addVariant(variant.id, variant.label, variant.posterUrl)
-                                }
+                                foundId
+                            }.getOrNull()
                         }
 
-                        imdbDeferred.await()
+                        justWatchDeferred.await().forEach { v ->
+                            addVariant(v.id, v.label, v.posterUrl)
+                        }
+
+                        val showId = showIdDeferred.await()
+                        if (showId != null) {
+                            val imagesDef = async {
+                                runCatching { queryTvMazePosterImages(showId) }.getOrDefault(emptyList())
+                            }
+                            val seasonsDef = async {
+                                runCatching { queryTvMazeSeasonPosters(showId) }.getOrDefault(emptyList())
+                            }
+                            imagesDef.await().forEach { v ->
+                                addVariant(v.id, v.label, v.posterUrl)
+                            }
+                            seasonsDef.await().forEach { v ->
+                                addVariant(v.id, v.label, v.posterUrl)
+                            }
+                        }
+
+                        val imdbMatches = imdbDeferred.await()
                             .filter { item ->
                                 (item.qid.equals("tvSeries", true) ||
                                     item.qid.equals("tvMiniSeries", true) ||
@@ -162,33 +228,62 @@ class PosterSearchService {
                                     titlesLooseMatch(normalizeTitle(item.title), targetNorm) &&
                                     yearsClose(item.yearInt, targetYear)
                             }
-                            .forEach { item ->
-                                addVariant("imdb_var_${item.imdbId}", "IMDb Poster", item.posterUrl)
+                        imdbMatches.forEach { item ->
+                            addVariant("imdb_var_${item.imdbId}", "IMDb Poster", item.posterUrl)
+                        }
+                        val metahubId = imdbMatches.firstOrNull()?.imdbId
+                        if (!metahubId.isNullOrBlank()) {
+                            val metahubUrl = "https://images.metahub.space/poster/large/$metahubId/img"
+                            if (isImageUrlReachable(metahubUrl)) {
+                                addVariant("metahub_$metahubId", "HD Poster", metahubUrl)
                             }
+                        }
                     }
 
                     MediaCategory.MOVIE -> {
+                        val directImdbId = result.id.removePrefix("imdb_")
+                            .takeIf { result.id.startsWith("imdb_") && it.startsWith("tt") }
                         val imdbDeferred = async {
                             runCatching { queryImdbRawMovies(result.title) }.getOrDefault(emptyList())
                         }
-                        val regionJobs = VARIANT_ITUNES_REGIONS.map { (country, label) ->
+                        val wikiDeferred = async {
+                            runCatching { queryWikipediaPosterVariants(result.title, targetYear) }
+                                .getOrDefault(emptyList())
+                        }
+                        val regionJobs = VARIANT_ITUNES_REGIONS.map { (country, _) ->
                             country to async {
-                                runCatching { queryItunesRawMovies(result.title, country, limit = 15) }
+                                runCatching { queryItunesRawMovies(result.title, country, limit = 12) }
                                     .getOrDefault(emptyList())
                             }
                         }
 
-                        imdbDeferred.await()
+                        justWatchDeferred.await().forEach { v ->
+                            addVariant(v.id, v.label, v.posterUrl)
+                        }
+
+                        val imdbMatches = imdbDeferred.await()
                             .filter { item ->
                                 (item.qid.equals("movie", true) || item.qid.equals("tvMovie", true)) &&
                                     (item.width == 0 || item.height == 0 || item.height > item.width) &&
                                     titlesLooseMatch(normalizeTitle(item.title), targetNorm) &&
                                     yearsClose(item.yearInt, targetYear)
                             }
-                            .forEach { item ->
-                                val yrLabel = item.yearStr?.let { "IMDb ($it)" } ?: "IMDb Poster"
-                                addVariant("imdb_var_${item.imdbId}", yrLabel, item.posterUrl)
+                        imdbMatches.forEach { item ->
+                            val yrLabel = item.yearStr?.let { "IMDb ($it)" } ?: "IMDb Poster"
+                            addVariant("imdb_var_${item.imdbId}", yrLabel, item.posterUrl)
+                        }
+
+                        val resolvedImdbId = directImdbId ?: imdbMatches.firstOrNull()?.imdbId
+                        if (!resolvedImdbId.isNullOrBlank()) {
+                            val metahubUrl = "https://images.metahub.space/poster/large/$resolvedImdbId/img"
+                            if (isImageUrlReachable(metahubUrl)) {
+                                addVariant("metahub_$resolvedImdbId", "HD Poster", metahubUrl)
                             }
+                        }
+
+                        wikiDeferred.await().forEach { v ->
+                            addVariant(v.id, v.label, v.posterUrl)
+                        }
 
                         regionJobs.forEach { (country, deferred) ->
                             deferred.await()
@@ -209,49 +304,84 @@ class PosterSearchService {
                     }
 
                     MediaCategory.ANIMATED -> {
-                        val isShowResult = result.id.startsWith("tvmaze_anim_") ||
-                            result.subtitle.contains("Series", ignoreCase = true)
-                        if (isShowResult) {
+                        if (isShowType) {
                             val showId = result.id.removePrefix("tvmaze_anim_").toIntOrNull()
-                            if (showId != null) {
-                                runCatching { queryTvMazePosterImages(showId) }
-                                    .getOrDefault(emptyList())
-                                    .forEach { variant ->
-                                        addVariant(variant.id, variant.label, variant.posterUrl)
-                                    }
+                            val imagesDef = if (showId != null) {
+                                async { runCatching { queryTvMazePosterImages(showId) }.getOrDefault(emptyList()) }
+                            } else {
+                                null
                             }
-                            runCatching { queryImdbRawMovies(result.title) }
-                                .getOrDefault(emptyList())
+                            val seasonsDef = if (showId != null) {
+                                async { runCatching { queryTvMazeSeasonPosters(showId) }.getOrDefault(emptyList()) }
+                            } else {
+                                null
+                            }
+                            val imdbDef = async {
+                                runCatching { queryImdbRawMovies(result.title) }.getOrDefault(emptyList())
+                            }
+
+                            justWatchDeferred.await().forEach { v ->
+                                addVariant(v.id, v.label, v.posterUrl)
+                            }
+                            imagesDef?.await()?.forEach { v ->
+                                addVariant(v.id, v.label, v.posterUrl)
+                            }
+                            seasonsDef?.await()?.forEach { v ->
+                                addVariant(v.id, v.label, v.posterUrl)
+                            }
+                            val imdbMatches = imdbDef.await()
                                 .filter { item ->
                                     (item.qid.equals("tvSeries", true) || item.qid.equals("tvMiniSeries", true)) &&
                                         (item.width == 0 || item.height == 0 || item.height > item.width) &&
                                         titlesLooseMatch(normalizeTitle(item.title), targetNorm) &&
                                         yearsClose(item.yearInt, targetYear)
                                 }
-                                .forEach { item ->
-                                    addVariant("imdb_var_${item.imdbId}", "IMDb Poster", item.posterUrl)
-                                }
+                            imdbMatches.forEach { item ->
+                                addVariant("imdb_var_${item.imdbId}", "IMDb Poster", item.posterUrl)
+                            }
                         } else {
+                            val directImdbId = result.id.removePrefix("imdb_anim_")
+                                .takeIf { result.id.startsWith("imdb_anim_") && it.startsWith("tt") }
                             val imdbDeferred = async {
                                 runCatching { queryImdbRawMovies(result.title) }.getOrDefault(emptyList())
                             }
+                            val wikiDeferred = async {
+                                runCatching { queryWikipediaPosterVariants(result.title, targetYear) }
+                                    .getOrDefault(emptyList())
+                            }
                             val regionJobs = VARIANT_ITUNES_REGIONS.map { (country, _) ->
                                 country to async {
-                                    runCatching { queryItunesRawMovies(result.title, country, limit = 15) }
+                                    runCatching { queryItunesRawMovies(result.title, country, limit = 12) }
                                         .getOrDefault(emptyList())
                                 }
                             }
 
-                            imdbDeferred.await()
+                            justWatchDeferred.await().forEach { v ->
+                                addVariant(v.id, v.label, v.posterUrl)
+                            }
+
+                            val imdbMatches = imdbDeferred.await()
                                 .filter { item ->
                                     (item.qid.equals("movie", true) || item.qid.equals("tvMovie", true)) &&
                                         (item.width == 0 || item.height == 0 || item.height > item.width) &&
                                         titlesLooseMatch(normalizeTitle(item.title), targetNorm) &&
                                         yearsClose(item.yearInt, targetYear)
                                 }
-                                .forEach { item ->
-                                    addVariant("imdb_anim_var_${item.imdbId}", "IMDb Poster", item.posterUrl)
+                            imdbMatches.forEach { item ->
+                                addVariant("imdb_anim_var_${item.imdbId}", "IMDb Poster", item.posterUrl)
+                            }
+
+                            val resolvedImdbId = directImdbId ?: imdbMatches.firstOrNull()?.imdbId
+                            if (!resolvedImdbId.isNullOrBlank()) {
+                                val metahubUrl = "https://images.metahub.space/poster/large/$resolvedImdbId/img"
+                                if (isImageUrlReachable(metahubUrl)) {
+                                    addVariant("metahub_anim_$resolvedImdbId", "HD Poster", metahubUrl)
                                 }
+                            }
+
+                            wikiDeferred.await().forEach { v ->
+                                addVariant(v.id, v.label, v.posterUrl)
+                            }
 
                             regionJobs.forEach { (country, deferred) ->
                                 deferred.await()
@@ -978,6 +1108,417 @@ class PosterSearchService {
         return list
     }
 
+    private fun queryTvMazeSeasonPosters(showId: Int): List<PosterVariant> {
+        val responseText = httpGet("https://api.tvmaze.com/shows/$showId/seasons")
+        return parseTvMazeSeasonPosters(responseText)
+    }
+
+    internal fun parseTvMazeSeasonPosters(responseText: String): List<PosterVariant> {
+        val array = JSONArray(responseText)
+        val list = ArrayList<PosterVariant>(array.length())
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val imageObj = item.optJSONObject("image") ?: continue
+            val rawUrl = imageObj.optString("original").ifBlank { imageObj.optString("medium") }
+            val httpsUrl = rawUrl.replace("http://", "https://")
+            if (!httpsUrl.startsWith("https://")) continue
+            val num = item.optInt("number", i + 1)
+            list.add(
+                PosterVariant(
+                    id = "tvmaze_season_${item.optInt("id", num)}",
+                    label = "Season $num",
+                    posterUrl = httpsUrl
+                )
+            )
+        }
+        return list
+    }
+
+    private data class AniListMediaExtra(
+        val malId: Int?,
+        val posterUrl: String?
+    )
+
+    private fun queryAniListMediaById(id: Int): AniListMediaExtra? {
+        val graphqlQuery = """
+            query (${'$'}id: Int) {
+              Media(id: ${'$'}id, type: ANIME) {
+                idMal
+                coverImage {
+                  extraLarge
+                  large
+                }
+              }
+            }
+        """.trimIndent()
+        val payload = JSONObject().apply {
+            put("query", graphqlQuery)
+            put("variables", JSONObject().apply { put("id", id) })
+        }
+        val responseText = httpPostJson("https://graphql.anilist.co", payload.toString())
+        val media = JSONObject(responseText).optJSONObject("data")?.optJSONObject("Media") ?: return null
+        val malId = media.optInt("idMal", 0).takeIf { it > 0 }
+        val cover = media.optJSONObject("coverImage")
+        val poster = cover?.optString("extraLarge")?.takeIf { it.startsWith("https://") }
+            ?: cover?.optString("large")?.takeIf { it.startsWith("https://") }
+        return AniListMediaExtra(malId = malId, posterUrl = poster)
+    }
+
+    private fun queryKitsuAnimePosters(
+        query: String,
+        targetNorm: String,
+        targetYear: Int?
+    ): List<PosterVariant> {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val responseText = httpGet("https://kitsu.io/api/edge/anime?filter[text]=$encoded&page[limit]=8")
+        return parseKitsuPosters(responseText, targetNorm, targetYear)
+    }
+
+    internal fun parseKitsuPosters(
+        responseText: String,
+        targetNorm: String,
+        targetYear: Int?
+    ): List<PosterVariant> {
+        val data = JSONObject(responseText).optJSONArray("data") ?: return emptyList()
+        val list = ArrayList<PosterVariant>(data.length())
+        for (i in 0 until data.length()) {
+            val item = data.optJSONObject(i) ?: continue
+            val attrs = item.optJSONObject("attributes") ?: continue
+            val titlesObj = attrs.optJSONObject("titles")
+            val candidates = listOfNotNull(
+                attrs.optString("canonicalTitle").takeIf { it.isNotBlank() },
+                titlesObj?.optString("en")?.takeIf { it.isNotBlank() },
+                titlesObj?.optString("en_jp")?.takeIf { it.isNotBlank() }
+            )
+            if (candidates.none { titlesLooseMatch(normalizeTitle(it), targetNorm) }) continue
+            val startYear = attrs.optString("startDate").takeIf { it.length >= 4 }?.substring(0, 4)?.toIntOrNull()
+            if (!yearsClose(startYear, targetYear)) continue
+
+            val posterObj = attrs.optJSONObject("posterImage") ?: continue
+            val url = posterObj.optString("original")
+                .ifBlank { posterObj.optString("large") }
+                .ifBlank { posterObj.optString("medium") }
+                .replace("http://", "https://")
+            if (!url.startsWith("https://")) continue
+
+            list.add(
+                PosterVariant(
+                    id = "kitsu_${item.optString("id", i.toString())}",
+                    label = if (list.isEmpty()) "Kitsu Poster" else "Kitsu Art ${list.size + 1}",
+                    posterUrl = url
+                )
+            )
+        }
+        return list
+    }
+
+    private fun queryShikimoriAnimePosters(
+        query: String,
+        targetNorm: String
+    ): List<PosterVariant> {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val responseText = httpGet("https://shikimori.one/api/animes?search=$encoded&limit=6")
+        return parseShikimoriPosters(responseText, targetNorm)
+    }
+
+    internal fun parseShikimoriPosters(
+        responseText: String,
+        targetNorm: String
+    ): List<PosterVariant> {
+        val array = JSONArray(responseText)
+        val list = ArrayList<PosterVariant>(array.length())
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val name = item.optString("name")
+            if (!titlesLooseMatch(normalizeTitle(name), targetNorm)) continue
+            val rawOriginal = item.optJSONObject("image")?.optString("original").orEmpty()
+            if (rawOriginal.isBlank()) continue
+            val fullUrl = when {
+                rawOriginal.startsWith("https://") -> rawOriginal
+                rawOriginal.startsWith("http://") -> rawOriginal.replace("http://", "https://")
+                rawOriginal.startsWith("/") -> "https://shikimori.one$rawOriginal"
+                else -> continue
+            }
+            list.add(
+                PosterVariant(
+                    id = "shikimori_${item.optInt("id", i)}",
+                    label = if (list.isEmpty()) "Shikimori Art" else "Shikimori ${list.size + 1}",
+                    posterUrl = fullUrl
+                )
+            )
+        }
+        return list
+    }
+
+    private fun queryJustWatchPosterVariants(
+        title: String,
+        expectedYear: Int?,
+        preferShow: Boolean,
+        preferMovie: Boolean
+    ): List<PosterVariant> {
+        val responseUs = queryJustWatchCountrySearch(title = title, country = "US")
+        val usVariants = parseJustWatchPosterVariants(
+            responseText = responseUs,
+            targetNorm = normalizeTitle(title),
+            expectedYear = expectedYear,
+            preferShow = preferShow,
+            preferMovie = preferMovie
+        )
+        if (usVariants.size >= 3) return usVariants
+
+        val responseIn = runCatching {
+            queryJustWatchCountrySearch(title = title, country = "IN")
+        }.getOrNull() ?: return usVariants
+        val inVariants = parseJustWatchPosterVariants(
+            responseText = responseIn,
+            targetNorm = normalizeTitle(title),
+            expectedYear = expectedYear,
+            preferShow = preferShow,
+            preferMovie = preferMovie
+        )
+        return (usVariants + inVariants).distinctBy { normalizePosterDedupeKey(it.posterUrl) }
+    }
+
+    private fun queryJustWatchCountrySearch(title: String, country: String): String {
+        val graphqlQuery = """
+            query MultiPosters(${'$'}search: String!, ${'$'}cc: Country!) {
+              popularTitles(country: ${'$'}cc, first: 6, filter: { searchQuery: ${'$'}search }) {
+                edges {
+                  node {
+                    id
+                    objectType
+                    main: content(country: ${'$'}cc, language: en) { title originalReleaseYear posterUrl }
+                    us: content(country: US, language: en) { posterUrl }
+                    gb: content(country: GB, language: en) { posterUrl }
+                    ind: content(country: IN, language: en) { posterUrl }
+                    jp: content(country: JP, language: ja) { posterUrl }
+                    fr: content(country: FR, language: fr) { posterUrl }
+                    de: content(country: DE, language: de) { posterUrl }
+                    kr: content(country: KR, language: ko) { posterUrl }
+                    br: content(country: BR, language: pt) { posterUrl }
+                    es: content(country: ES, language: es) { posterUrl }
+                    it: content(country: IT, language: it) { posterUrl }
+                    pl: content(country: PL, language: pl) { posterUrl }
+                    tr: content(country: TR, language: tr) { posterUrl }
+                    mx: content(country: MX, language: es) { posterUrl }
+                    ru: content(country: RU, language: ru) { posterUrl }
+                    ... on Show {
+                      seasons {
+                        content(country: ${'$'}cc, language: en) {
+                          title
+                          posterUrl
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        val payload = JSONObject().apply {
+            put("query", graphqlQuery)
+            put("variables", JSONObject().apply {
+                put("search", title)
+                put("cc", country)
+            })
+        }
+        return httpPostJson("https://apis.justwatch.com/graphql", payload.toString())
+    }
+
+    internal fun parseJustWatchPosterVariants(
+        responseText: String,
+        targetNorm: String,
+        expectedYear: Int?,
+        preferShow: Boolean,
+        preferMovie: Boolean
+    ): List<PosterVariant> {
+        val edges = JSONObject(responseText)
+            .optJSONObject("data")
+            ?.optJSONObject("popularTitles")
+            ?.optJSONArray("edges") ?: return emptyList()
+
+        data class ScoredNode(val score: Int, val node: JSONObject)
+        val matched = ArrayList<ScoredNode>(edges.length())
+
+        for (i in 0 until edges.length()) {
+            val node = edges.optJSONObject(i)?.optJSONObject("node") ?: continue
+            val main = node.optJSONObject("main") ?: continue
+            val nodeTitle = main.optString("title")
+            val nodeNorm = normalizeTitle(nodeTitle)
+            if (!titlesLooseMatch(nodeNorm, targetNorm)) continue
+
+            val releaseYear = main.optInt("originalReleaseYear", 0).takeIf { it > 0 }
+            if (!yearsClose(releaseYear, expectedYear)) continue
+
+            val objType = node.optString("objectType")
+            if (preferShow && objType == "MOVIE") continue
+            if (preferMovie && objType == "SHOW") continue
+
+            var score = 0
+            if (nodeNorm == targetNorm) score += 10
+            if (expectedYear != null && releaseYear == expectedYear) score += 8
+            if (preferShow && objType == "SHOW") score += 4
+            if (preferMovie && objType == "MOVIE") score += 4
+            matched.add(ScoredNode(score, node))
+        }
+
+        val bestNode = matched.maxByOrNull { it.score }?.node ?: return emptyList()
+        val list = ArrayList<PosterVariant>(14)
+
+        val regions = listOf(
+            "us" to "US Poster",
+            "jp" to "Japan Poster",
+            "fr" to "France Poster",
+            "de" to "Germany Poster",
+            "kr" to "Korea Poster",
+            "br" to "Brazil Poster",
+            "es" to "Spain Poster",
+            "it" to "Italy Poster",
+            "pl" to "Poland Poster",
+            "tr" to "Turkey Poster",
+            "mx" to "Mexico Poster",
+            "ru" to "Russia Poster",
+            "gb" to "UK Poster",
+            "ind" to "India Poster"
+        )
+        for ((field, label) in regions) {
+            val template = bestNode.optJSONObject(field)?.optString("posterUrl").orEmpty()
+            val fullUrl = formatJustWatchPosterUrl(template)
+            if (fullUrl.isNotEmpty()) {
+                list.add(PosterVariant(id = "jw_${field}_${list.size}", label = label, posterUrl = fullUrl))
+            }
+        }
+
+        val seasons = bestNode.optJSONArray("seasons")
+        if (seasons != null) {
+            for (s in 0 until seasons.length()) {
+                val content = seasons.optJSONObject(s)?.optJSONObject("content") ?: continue
+                val fullUrl = formatJustWatchPosterUrl(content.optString("posterUrl"))
+                if (fullUrl.isNotEmpty()) {
+                    list.add(
+                        PosterVariant(
+                            id = "jw_season_$s",
+                            label = "Season ${s + 1}",
+                            posterUrl = fullUrl
+                        )
+                    )
+                }
+            }
+        }
+        return list
+    }
+
+    private fun formatJustWatchPosterUrl(template: String): String {
+        if (template.isBlank() || template == "null") return ""
+        val path = template
+            .replace("{profile}", "s718")
+            .replace("{format}", "jpg")
+        return when {
+            path.startsWith("https://") -> path
+            path.startsWith("/") -> "https://images.justwatch.com$path"
+            else -> ""
+        }
+    }
+
+    private fun queryWikipediaPosterVariants(
+        title: String,
+        expectedYear: Int?
+    ): List<PosterVariant> {
+        val searchTerm = if (expectedYear != null) "$title $expectedYear film" else "$title film"
+        val encodedSearch = URLEncoder.encode(searchTerm, "UTF-8")
+        val searchJson = httpGet(
+            "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=$encodedSearch&srlimit=3&format=json&utf8=1",
+            userAgent = WIKIMEDIA_USER_AGENT
+        )
+        val searchHits = JSONObject(searchJson).optJSONObject("query")?.optJSONArray("search")
+            ?: return emptyList()
+        val pageTitle = searchHits.optJSONObject(0)?.optString("title")?.takeIf { it.isNotBlank() }
+            ?: return emptyList()
+
+        val encodedPage = URLEncoder.encode(pageTitle, "UTF-8")
+        val pageJson = httpGet(
+            "https://en.wikipedia.org/w/api.php?action=query&titles=$encodedPage&prop=pageimages|langlinks&pilicense=any&piprop=original|thumbnail&pithumbsize=700&lllimit=40&format=json",
+            userAgent = WIKIMEDIA_USER_AGENT
+        )
+        val pages = JSONObject(pageJson).optJSONObject("query")?.optJSONObject("pages") ?: return emptyList()
+        val firstKey = pages.keys().asSequence().firstOrNull() ?: return emptyList()
+        val pageObj = pages.optJSONObject(firstKey) ?: return emptyList()
+
+        val results = ArrayList<PosterVariant>(4)
+        extractWikipediaPosterUrl(pageObj)?.let { url ->
+            results.add(PosterVariant(id = "wiki_en", label = "Wikipedia EN", posterUrl = url))
+        }
+
+        val langLinks = pageObj.optJSONArray("langlinks") ?: return results
+        val targetLangs = setOf("fr", "ru", "pt", "es", "it")
+        val langLabels = mapOf(
+            "fr" to "France (Wiki)",
+            "ru" to "Russia (Wiki)",
+            "pt" to "Brazil (Wiki)",
+            "es" to "Spain (Wiki)",
+            "it" to "Italy (Wiki)"
+        )
+        for (i in 0 until langLinks.length()) {
+            val link = langLinks.optJSONObject(i) ?: continue
+            val lang = link.optString("lang")
+            if (lang !in targetLangs) continue
+            val localizedTitle = link.optString("*").takeIf { it.isNotBlank() } ?: continue
+            runCatching {
+                val encLoc = URLEncoder.encode(localizedTitle, "UTF-8")
+                val locJson = httpGet(
+                    "https://$lang.wikipedia.org/w/api.php?action=query&titles=$encLoc&prop=pageimages&pilicense=any&piprop=original|thumbnail&pithumbsize=700&format=json",
+                    userAgent = WIKIMEDIA_USER_AGENT
+                )
+                val locPages = JSONObject(locJson).optJSONObject("query")?.optJSONObject("pages")
+                    ?: return@runCatching
+                val locKey = locPages.keys().asSequence().firstOrNull() ?: return@runCatching
+                val locPage = locPages.optJSONObject(locKey) ?: return@runCatching
+                extractWikipediaPosterUrl(locPage)?.let { url ->
+                    results.add(
+                        PosterVariant(
+                            id = "wiki_$lang",
+                            label = langLabels[lang] ?: "Intl Poster",
+                            posterUrl = url
+                        )
+                    )
+                }
+            }
+        }
+        return results
+    }
+
+    private fun extractWikipediaPosterUrl(pageObj: JSONObject): String? {
+        val original = pageObj.optJSONObject("original")
+        val thumb = pageObj.optJSONObject("thumbnail")
+        val picked = original ?: thumb ?: return null
+        val url = picked.optString("source").ifBlank { thumb?.optString("source").orEmpty() }
+        if (!url.startsWith("https://")) return null
+        val pathOnly = url.substringBefore("?").lowercase()
+        if (pathOnly.endsWith(".svg") || pathOnly.endsWith(".svg.png")) return null
+        val w = picked.optInt("width", 0)
+        val h = picked.optInt("height", 0)
+        if (w > 0 && h > 0 && w >= h) return null
+        return url
+    }
+
+    private fun isImageUrlReachable(urlString: String): Boolean {
+        return runCatching {
+            val connection = (URL(urlString).openConnection() as HttpURLConnection).apply {
+                requestMethod = "HEAD"
+                connectTimeout = 5_000
+                readTimeout = 5_000
+                setRequestProperty("User-Agent", USER_AGENT)
+            }
+            try {
+                val code = connection.responseCode
+                val contentType = connection.contentType.orEmpty()
+                code in 200..299 && contentType.startsWith("image/", ignoreCase = true)
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrDefault(false)
+    }
+
     private fun queryJikanAnimePictures(malId: Int): List<PosterVariant> {
         val responseText = httpGet("https://api.jikan.moe/v4/anime/$malId/pictures")
         return parseJikanPictures(responseText)
@@ -1471,6 +2012,14 @@ class PosterSearchService {
         if ("/images/m/" in lower) {
             return "imdb:" + lower.substringAfter("/images/m/").substringBefore("._v1_")
         }
+        if ("images.justwatch.com/poster/" in lower) {
+            return "justwatch:" + lower.substringAfter("/poster/").substringBefore("/")
+        }
+        if ("upload.wikimedia.org/wikipedia/" in lower) {
+            return "wiki:" + lower.substringAfter("upload.wikimedia.org/wikipedia/")
+                .substringBefore("?")
+                .substringAfterLast("/")
+        }
         return lower.substringAfter("://").substringBefore("?")
     }
 
@@ -1501,14 +2050,14 @@ class PosterSearchService {
         return value.lowercase().replace(Regex("[^a-z0-9]"), "")
     }
 
-    private fun httpGet(urlString: String): String {
+    private fun httpGet(urlString: String, userAgent: String = USER_AGENT): String {
         val connection = (URL(urlString).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 10_000
             readTimeout = 12_000
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Accept-Language", "en-US,en;q=0.9")
-            setRequestProperty("User-Agent", USER_AGENT)
+            setRequestProperty("User-Agent", userAgent)
         }
         return try {
             val code = connection.responseCode
@@ -1557,6 +2106,8 @@ class PosterSearchService {
     companion object {
         private const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+        private const val WIKIMEDIA_USER_AGENT =
+            "MyExpAndroid/1.1 (https://github.com/raghavji2025ram-design/Cardley)"
         private val IMDB_IMAGE_SUFFIX_REGEX = Regex("\\._V1_[^.]*\\.")
         private val ANIME_WORD_REGEX = Regex("\\banime\\b", RegexOption.IGNORE_CASE)
         private val VARIANT_ITUNES_REGIONS = listOf(

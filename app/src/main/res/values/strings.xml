@@ -132,8 +132,10 @@
     <string name="variants_sheet_title_hi">Poster Variant Chuno</string>
     <string name="variants_loading">Finding more posters...</string>
     <string name="variants_loading_hi">Aur posters dhundh rahe hain...</string>
-    <string name="variants_count_label">%1$d posters found</string>
+    <string name="variants_count_label">%1$d posters available</string>
     <string name="variants_count_label_hi">%1$d posters mile</string>
+    <string name="variants_single_note">Only 1 official poster available for this title</string>
+    <string name="variants_single_note_hi">Is title ka abhi 1 hi official poster mila</string>
     <string name="cd_open_variants">View more poster variants</string>
     <string name="cd_close_variants">Close poster variants</string>
 </resources>

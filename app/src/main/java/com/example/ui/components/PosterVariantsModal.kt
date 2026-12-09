@@ -188,6 +188,14 @@ fun PosterVariantsModal(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = sectionTheme.secondaryText
                                 )
+                            } else if (variants.size <= 1) {
+                                Text(
+                                    text = stringResource(
+                                        if (isHinglish) R.string.variants_single_note_hi else R.string.variants_single_note
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = sectionTheme.secondaryText
+                                )
                             } else {
                                 Text(
                                     text = stringResource(

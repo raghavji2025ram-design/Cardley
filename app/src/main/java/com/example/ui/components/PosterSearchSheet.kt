@@ -825,14 +825,28 @@ private fun SearchPosterCard(
             modifier = Modifier.fillMaxSize()
         )
 
+        // Dark bottom scrim so title + swipe-to-watching pill stay crisp over bright artwork
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.46f to ObsidianBackground.copy(alpha = 0.16f),
+                        0.72f to ObsidianBackground.copy(alpha = 0.72f),
+                        1f to ObsidianBackground.copy(alpha = 0.95f)
+                    )
+                )
+        )
+
         // Subtle Variants pill badge in top-right corner
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(7.dp)
                 .clip(CircleShape)
-                .background(ObsidianBackground.copy(alpha = 0.78f))
-                .border(0.9.dp, sectionTheme.accentTint.copy(alpha = 0.55f), CircleShape)
+                .background(ObsidianBackground.copy(alpha = 0.84f))
+                .border(0.9.dp, sectionTheme.accentTint.copy(alpha = 0.65f), CircleShape)
                 .clickable(onClick = latestOnOpenVariants)
                 .padding(horizontal = 8.dp, vertical = 4.dp)
                 .testTag("${testTag}_variants_badge"),
@@ -857,20 +871,6 @@ private fun SearchPosterCard(
                 maxLines = 1
             )
         }
-
-        // Dark bottom scrim so title + swipe-to-watching pill stay crisp over bright artwork
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.46f to ObsidianBackground.copy(alpha = 0.16f),
-                        0.72f to ObsidianBackground.copy(alpha = 0.72f),
-                        1f to ObsidianBackground.copy(alpha = 0.95f)
-                    )
-                )
-        )
 
         Column(
             modifier = Modifier
