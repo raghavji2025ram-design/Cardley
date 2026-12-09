@@ -1205,7 +1205,83 @@ class ExampleRobolectricTest {
         )
         assertEquals(3, jwAnimeVariants.size)
     }
+
+    @Test
+    fun `unwrapped carousel step never jumps backwards on 2, 3, or 4 card wrap-arounds`() {
+        // N = 2: auto-rotate / swipe left keeps stepping +1, explicit swipe right steps -1
+        assertEquals(1, com.example.ui.components.computeUnwrappedStep(prevCenter = 0, newCenter = 1, count = 2, stepHint = 1))
+        assertEquals(1, com.example.ui.components.computeUnwrappedStep(prevCenter = 1, newCenter = 0, count = 2, stepHint = 1))
+        assertEquals(-1, com.example.ui.components.computeUnwrappedStep(prevCenter = 0, newCenter = 1, count = 2, stepHint = -1))
+        assertEquals(-1, com.example.ui.components.computeUnwrappedStep(prevCenter = 1, newCenter = 0, count = 2, stepHint = -1))
+
+        // N = 3: wrapping 2 -> 0 moves forward (+1) and 0 -> 2 moves backward (-1)
+        assertEquals(1, com.example.ui.components.computeUnwrappedStep(prevCenter = 0, newCenter = 1, count = 3))
+        assertEquals(1, com.example.ui.components.computeUnwrappedStep(prevCenter = 1, newCenter = 2, count = 3))
+        assertEquals(1, com.example.ui.components.computeUnwrappedStep(prevCenter = 2, newCenter = 0, count = 3))
+        assertEquals(-1, com.example.ui.components.computeUnwrappedStep(prevCenter = 0, newCenter = 2, count = 3))
+        assertEquals(-1, com.example.ui.components.computeUnwrappedStep(prevCenter = 2, newCenter = 1, count = 3))
+
+        // N = 4: wrapping 3 -> 0 moves +1, wrapping 0 -> 3 moves -1, 2-step dot jump stays minimal
+        assertEquals(1, com.example.ui.components.computeUnwrappedStep(prevCenter = 3, newCenter = 0, count = 4))
+        assertEquals(-1, com.example.ui.components.computeUnwrappedStep(prevCenter = 0, newCenter = 3, count = 4))
+        assertEquals(2, kotlin.math.abs(com.example.ui.components.computeUnwrappedStep(prevCenter = 0, newCenter = 2, count = 4)))
+
+        // N = 5 & degenerate counts
+        assertEquals(1, com.example.ui.components.computeUnwrappedStep(prevCenter = 4, newCenter = 0, count = 5))
+        assertEquals(-1, com.example.ui.components.computeUnwrappedStep(prevCenter = 0, newCenter = 4, count = 5))
+        assertEquals(0, com.example.ui.components.computeUnwrappedStep(prevCenter = 0, newCenter = 0, count = 1))
+
+        // N = 2 visible slots never render duplicate copy on opposite side or pop at end
+        assertEquals(
+            listOf(0, 1),
+            com.example.ui.components.computeTwoCardVisibleSlots(
+                prevRestSlots = listOf(0, 1),
+                targetRestSlots = listOf(0, 1),
+                animPos = 0.5f,
+                isMoving = true
+            )
+        )
+        assertEquals(
+            listOf(0, 1, 2),
+            com.example.ui.components.computeTwoCardVisibleSlots(
+                prevRestSlots = listOf(0, 1),
+                targetRestSlots = listOf(1, 2),
+                animPos = 1.4f,
+                isMoving = true
+            )
+        )
+        assertEquals(
+            listOf(1, 2),
+            com.example.ui.components.computeTwoCardVisibleSlots(
+                prevRestSlots = listOf(0, 1),
+                targetRestSlots = listOf(1, 2),
+                animPos = 1.9f,
+                isMoving = true
+            )
+        )
+        assertEquals(
+            listOf(1, 2),
+            com.example.ui.components.computeTwoCardVisibleSlots(
+                prevRestSlots = listOf(0, 1),
+                targetRestSlots = listOf(1, 2),
+                animPos = 2.0f,
+                isMoving = false
+            )
+        )
+    }
+
+    @Test
+    fun `search query debounce clears stale search when emptied and clears caches safely`() = kotlinx.coroutines.test.runTest {
+        val service = com.example.data.PosterSearchService()
+        val emptyResult = service.searchPosters("   ", MediaCategory.MOVIE)
+        assertTrue(emptyResult.isSuccess)
+        assertTrue(emptyResult.getOrThrow().isEmpty())
+        service.clearCaches()
+
+        val vm = createViewModel()
+        vm.openSearch()
+        vm.onSearchQueryChange("Avengers")
+        vm.onSearchQueryChange("")
+        assertEquals(com.example.model.SearchResultsState.Idle, vm.uiState.value.searchResultsState)
+    }
 }
-
-
-

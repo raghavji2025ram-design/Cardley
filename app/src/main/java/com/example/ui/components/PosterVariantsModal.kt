@@ -283,6 +283,21 @@ private fun VariantPosterTile(
     val sectionTheme = LocalSectionTheme.current
     val haptic = LocalHapticFeedback.current
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val posterRequest = remember(variant.posterUrl, context) {
+        coil.request.ImageRequest.Builder(context)
+            .data(variant.posterUrl)
+            .crossfade(120)
+            .build()
+    }
+    val bottomScrim = remember {
+        Brush.verticalGradient(
+            0f to Color.Transparent,
+            0.66f to Color.Transparent,
+            1f to ObsidianBackground.copy(alpha = 0.88f)
+        )
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -301,7 +316,7 @@ private fun VariantPosterTile(
             .testTag(testTag)
     ) {
         AsyncImage(
-            model = variant.posterUrl,
+            model = posterRequest,
             contentDescription = variant.label,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
@@ -310,13 +325,7 @@ private fun VariantPosterTile(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.66f to Color.Transparent,
-                        1f to ObsidianBackground.copy(alpha = 0.88f)
-                    )
-                )
+                .background(bottomScrim)
         )
 
         if (isSelected) {

@@ -104,7 +104,7 @@ fun FlipCard(
         animationSpec = if (reducedMotion) {
             snap()
         } else {
-            tween(durationMillis = 600, easing = FlipEasing)
+            tween(durationMillis = 380, easing = FlipEasing)
         },
         label = "flip_rotation_y"
     )
@@ -114,6 +114,33 @@ fun FlipCard(
         sectionTheme.cardOutlineCenterAlpha
     } else {
         sectionTheme.cardOutlineSideAlpha
+    }
+    val borderBrush = remember(sectionTheme, borderAlpha) {
+        Brush.linearGradient(
+            colors = listOf(
+                sectionTheme.cardOutlineSecondary.copy(alpha = borderAlpha),
+                sectionTheme.cardOutline.copy(alpha = borderAlpha)
+            )
+        )
+    }
+
+    val context = LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(card.id, card.frontPath, card.backPath) {
+        val loader = coil.Coil.imageLoader(context)
+        card.frontPath?.let { path ->
+            loader.enqueue(
+                ImageRequest.Builder(context)
+                    .data(File(path))
+                    .build()
+            )
+        }
+        card.backPath?.let { path ->
+            loader.enqueue(
+                ImageRequest.Builder(context)
+                    .data(File(path))
+                    .build()
+            )
+        }
     }
 
     Box(
@@ -156,12 +183,7 @@ fun FlipCard(
             .background(sectionTheme.panelBg)
             .border(
                 width = if (isCenter || isHolding) 1.7.dp else 1.2.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        sectionTheme.cardOutlineSecondary.copy(alpha = borderAlpha),
-                        sectionTheme.cardOutline.copy(alpha = borderAlpha)
-                    )
-                ),
+                brush = borderBrush,
                 shape = CardShape
             )
             .pointerInput(card.id) {

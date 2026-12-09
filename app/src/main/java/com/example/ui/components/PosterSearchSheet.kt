@@ -768,6 +768,28 @@ private fun SearchPosterCard(
         label = "search_hold_scale"
     )
 
+    val cardOutlineBrush = remember(sectionTheme, isAdded, isHolding) {
+        val outlineAlpha = if (isAdded || isHolding) {
+            sectionTheme.cardOutlineCenterAlpha
+        } else {
+            sectionTheme.cardOutlineSideAlpha
+        }
+        Brush.linearGradient(
+            colors = listOf(
+                sectionTheme.cardOutlineSecondary.copy(alpha = outlineAlpha),
+                sectionTheme.cardOutline.copy(alpha = outlineAlpha)
+            )
+        )
+    }
+    val bottomScrimBrush = remember {
+        Brush.verticalGradient(
+            0f to Color.Transparent,
+            0.46f to ObsidianBackground.copy(alpha = 0.16f),
+            0.72f to ObsidianBackground.copy(alpha = 0.72f),
+            1f to ObsidianBackground.copy(alpha = 0.95f)
+        )
+    }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
@@ -780,16 +802,7 @@ private fun SearchPosterCard(
             .background(ObsidianBackground)
             .border(
                 width = if (isAdded || isHolding) 1.7.dp else 1.2.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        sectionTheme.cardOutlineSecondary.copy(
-                            alpha = if (isAdded || isHolding) sectionTheme.cardOutlineCenterAlpha else sectionTheme.cardOutlineSideAlpha
-                        ),
-                        sectionTheme.cardOutline.copy(
-                            alpha = if (isAdded || isHolding) sectionTheme.cardOutlineCenterAlpha else sectionTheme.cardOutlineSideAlpha
-                        )
-                    )
-                ),
+                brush = cardOutlineBrush,
                 shape = SearchCardShape
             )
             .pointerInput(result.id) {
@@ -817,9 +830,16 @@ private fun SearchPosterCard(
             .testTag(testTag)
     ) {
         val cardWidth = maxWidth
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val posterRequest = remember(result.posterUrl, context) {
+            coil.request.ImageRequest.Builder(context)
+                .data(result.posterUrl)
+                .crossfade(120)
+                .build()
+        }
 
         AsyncImage(
-            model = result.posterUrl,
+            model = posterRequest,
             contentDescription = result.title,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
@@ -829,14 +849,7 @@ private fun SearchPosterCard(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.46f to ObsidianBackground.copy(alpha = 0.16f),
-                        0.72f to ObsidianBackground.copy(alpha = 0.72f),
-                        1f to ObsidianBackground.copy(alpha = 0.95f)
-                    )
-                )
+                .background(bottomScrimBrush)
         )
 
         // Subtle Variants pill badge in top-right corner

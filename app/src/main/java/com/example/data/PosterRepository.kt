@@ -202,8 +202,8 @@ class PosterRepository(private val context: Context) {
     }
 
     /**
-     * Downloads a poster image from an HTTPS URL, resizes it cleanly to max 600px height,
-     * and saves it as a local JPEG in internal storage for offline Watching cards & ZIP backup.
+     * Downloads (or reads from Coil's disk cache) a poster image from an HTTPS URL, downsamples
+     * large sources cleanly, resizes to max 600px height, and saves a local JPEG in internal storage.
      */
     suspend fun saveResizedImageFromUrl(
         imageUrl: String,
@@ -213,26 +213,29 @@ class PosterRepository(private val context: Context) {
         var connection: HttpURLConnection? = null
         var decoded: Bitmap? = null
         try {
-            connection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 12_000
-                readTimeout = 15_000
-                setRequestProperty(
-                    "User-Agent",
-                    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
-                )
-            }
-            if (connection.responseCode !in 200..299) return@withContext null
-            val bytes = connection.inputStream.use { input ->
-                val baos = ByteArrayOutputStream()
-                val buf = ByteArray(16384)
-                while (true) {
-                    val read = input.read(buf)
-                    if (read <= 0) break
-                    baos.write(buf, 0, read)
+            val bytes: ByteArray? = readBytesFromCoilDiskCache(imageUrl) ?: run {
+                connection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 6_000
+                    readTimeout = 8_000
+                    setRequestProperty(
+                        "User-Agent",
+                        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+                    )
                 }
-                baos.toByteArray()
+                if (connection!!.responseCode !in 200..299) return@run null
+                connection!!.inputStream.use { input ->
+                    val baos = ByteArrayOutputStream(32 * 1024)
+                    val buf = ByteArray(16384)
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read <= 0) break
+                        baos.write(buf, 0, read)
+                    }
+                    baos.toByteArray()
+                }
             }
-            decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@withContext null
+            if (bytes == null || bytes.isEmpty()) return@withContext null
+            decoded = decodeSampledByteArray(bytes) ?: return@withContext null
             compressAndSaveBitmap(decoded, prefix)
         } catch (_: Exception) {
             null
@@ -240,6 +243,25 @@ class PosterRepository(private val context: Context) {
             decoded?.recycle()
             connection?.disconnect()
         }
+    }
+
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
+    private fun readBytesFromCoilDiskCache(imageUrl: String): ByteArray? {
+        return runCatching {
+            val snapshot = coil.Coil.imageLoader(context).diskCache?.openSnapshot(imageUrl)
+                ?: return null
+            snapshot.use { snap ->
+                snap.data.toFile().readBytes().takeIf { it.isNotEmpty() }
+            }
+        }.getOrNull()
+    }
+
+    private fun decodeSampledByteArray(bytes: ByteArray): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val sampleSize = calculateInSampleSize(bounds.outHeight, MAX_IMAGE_HEIGHT)
+        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     }
 
     private fun compressAndSaveBitmap(decoded: Bitmap, prefix: String): String? {

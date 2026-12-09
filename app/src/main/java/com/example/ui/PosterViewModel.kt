@@ -22,6 +22,7 @@ import com.example.model.RotationSpeed
 import com.example.model.SearchResultsState
 import com.example.model.ToastData
 import com.example.model.WatchingCardSize
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * ViewModel coordinating Anime/Series/Movie category shelves, Favorites/Watching carousels,
@@ -46,6 +48,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
     private var toastJob: Job? = null
     private var searchJob: Job? = null
     private var variantsJob: Job? = null
+    private var persistIndexJob: Job? = null
 
     init {
         val loaded = repository.loadState()
@@ -154,7 +157,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             if (playSound) {
                 playCardScrollIfEnabled()
             }
-            persistCurrentState()
+            persistIndexDebounced()
         }
     }
 
@@ -178,7 +181,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             if (playSound) {
                 playCardScrollIfEnabled()
             }
-            persistCurrentState()
+            persistIndexDebounced()
         }
     }
 
@@ -470,7 +473,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             }
             return
         }
-        triggerSearch(query = trimmed, category = _uiState.value.searchCategory, debounceMs = 450L)
+        triggerSearch(query = trimmed, category = _uiState.value.searchCategory, debounceMs = 260L)
     }
 
     fun submitSearch() {
@@ -543,7 +546,21 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             )
         }
         variantsJob = viewModelScope.launch {
-            val loaded = searchService.fetchPosterVariants(result)
+            val loaded = searchService.fetchPosterVariants(result) { partial ->
+                _uiState.update { state ->
+                    if (state.selectedVariantTarget?.id != result.id) {
+                        return@update state
+                    }
+                    val merged = if (partial.isEmpty()) listOf(initialVariant) else partial
+                    val preservedSelection = state.selectedPosterVariantUrl
+                        .takeIf { url -> merged.any { it.posterUrl == url } }
+                        ?: merged.first().posterUrl
+                    state.copy(
+                        posterVariants = merged,
+                        selectedPosterVariantUrl = preservedSelection
+                    )
+                }
+            }
             _uiState.update { state ->
                 if (state.selectedVariantTarget?.id != result.id) {
                     return@update state
@@ -910,9 +927,8 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         persistCurrentState()
     }
 
-    private fun persistCurrentState() {
-        val state = _uiState.value
-        val syncedCategories = state.categories.toMutableMap().apply {
+    private fun buildSyncedCategories(state: PosterBoxUiState): Map<MediaCategory, CategoryCollection> {
+        return state.categories.toMutableMap().apply {
             this[state.activeCategory] = CategoryCollection(
                 favorites = state.favorites,
                 watching = state.watching,
@@ -920,6 +936,28 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 watchingCenterIndex = state.watchingCenterIndex
             )
         }
+    }
+
+    private fun persistIndexDebounced() {
+        persistIndexJob?.cancel()
+        persistIndexJob = viewModelScope.launch {
+            delay(250L)
+            val state = _uiState.value
+            val syncedCategories = buildSyncedCategories(state)
+            withContext(Dispatchers.IO) {
+                repository.saveState(
+                    activeCategory = state.activeCategory,
+                    categories = syncedCategories,
+                    settings = state.settings
+                )
+            }
+        }
+    }
+
+    private fun persistCurrentState() {
+        persistIndexJob?.cancel()
+        val state = _uiState.value
+        val syncedCategories = buildSyncedCategories(state)
         repository.saveState(
             activeCategory = state.activeCategory,
             categories = syncedCategories,
@@ -928,16 +966,8 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun pruneUnusedFiles() {
-        val state = _uiState.value
-        val syncedCategories = state.categories.toMutableMap().apply {
-            this[state.activeCategory] = CategoryCollection(
-                favorites = state.favorites,
-                watching = state.watching,
-                favoritesCenterIndex = state.favoritesCenterIndex,
-                watchingCenterIndex = state.watchingCenterIndex
-            )
-        }
-        viewModelScope.launch {
+        val syncedCategories = buildSyncedCategories(_uiState.value)
+        viewModelScope.launch(Dispatchers.IO) {
             repository.pruneUnusedImages(syncedCategories)
         }
     }
