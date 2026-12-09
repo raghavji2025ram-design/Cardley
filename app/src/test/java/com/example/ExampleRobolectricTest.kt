@@ -841,4 +841,121 @@ class ExampleRobolectricTest {
         )
         assertFalse(vm.isResultAlreadyInCollection(spiderVerseOtherProvider, colAfterFavRemove))
     }
+
+    @Test
+    fun `animated imdb and wikipedia parser include cartoon movies and reject live action`() {
+        val service = com.example.data.PosterSearchService()
+        val wikiSampleJson = """
+            {
+              "query": {
+                "search": [
+                  {
+                    "title": "Klaus (film)",
+                    "snippet": "Klaus is a 2019 <span class=\"searchmatch\">animated</span> Christmas comedy <span class=\"searchmatch\">film</span> written and directed by Sergio Pablos."
+                  },
+                  {
+                    "title": "Aladdin (2019 film)",
+                    "snippet": "Aladdin is a 2019 American musical fantasy film directed by Guy Ritchie and is a live-action adaptation of Disney's 1992 <span class=\"searchmatch\">animated film</span>."
+                  },
+                  {
+                    "title": "Motu Patlu: King of Kings",
+                    "snippet": "Motu Patlu: King of Kings is a 2016 Indian computer-<span class=\"searchmatch\">animated</span> adventure comedy <span class=\"searchmatch\">film</span>."
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val wikiEntries = service.parseWikipediaAnimatedFilms(wikiSampleJson)
+        assertEquals(2, wikiEntries.size)
+        assertTrue(wikiEntries.any { it.titleNorm == "klaus" && it.releaseYear == 2019 })
+        assertTrue(wikiEntries.any { it.titleNorm == "motupatlukingofkings" && it.releaseYear == 2016 })
+
+        val aniListEntries = listOf(
+            com.example.data.PosterSearchService.AniListTitleEntry(
+                englishNorm = "yourname",
+                romajiNorm = "kiminonawa",
+                seasonYear = 2016
+            )
+        )
+
+        assertTrue(
+            service.isAllowedAnimatedImdbMovie(
+                qid = "movie",
+                q = "feature",
+                title = "Klaus",
+                castSubtitle = "Jason Schwartzman, J.K. Simmons",
+                releaseYear = 2019,
+                width = 800,
+                height = 1200,
+                aniListAnimeEntries = aniListEntries,
+                verifiedAnimatedEntries = wikiEntries
+            )
+        )
+        assertTrue(
+            service.isAllowedAnimatedImdbMovie(
+                qid = "movie",
+                q = "feature",
+                title = "Cars",
+                castSubtitle = "Owen Wilson, Paul Newman",
+                releaseYear = 2006,
+                width = 800,
+                height = 1200,
+                aniListAnimeEntries = aniListEntries,
+                verifiedAnimatedEntries = wikiEntries
+            )
+        )
+        assertTrue(
+            service.isAllowedAnimatedImdbMovie(
+                qid = "movie",
+                q = "feature",
+                title = "Planet Hulk",
+                castSubtitle = "Rick D. Wasserman",
+                releaseYear = 2010,
+                width = 800,
+                height = 1200,
+                aniListAnimeEntries = aniListEntries,
+                verifiedAnimatedEntries = wikiEntries
+            )
+        )
+        assertFalse(
+            service.isAllowedAnimatedImdbMovie(
+                qid = "movie",
+                q = "feature",
+                title = "Aladdin",
+                castSubtitle = "Mena Massoud, Naomi Scott",
+                releaseYear = 2019,
+                width = 800,
+                height = 1200,
+                aniListAnimeEntries = aniListEntries,
+                verifiedAnimatedEntries = wikiEntries
+            )
+        )
+        assertFalse(
+            service.isAllowedAnimatedImdbMovie(
+                qid = "movie",
+                q = "feature",
+                title = "Avengers: Endgame",
+                castSubtitle = "Robert Downey Jr., Chris Evans",
+                releaseYear = 2019,
+                width = 800,
+                height = 1200,
+                aniListAnimeEntries = aniListEntries,
+                verifiedAnimatedEntries = wikiEntries
+            )
+        )
+        assertFalse(
+            service.isAllowedAnimatedImdbMovie(
+                qid = "movie",
+                q = "feature",
+                title = "Your Name.",
+                castSubtitle = "Ryunosuke Kamiki",
+                releaseYear = 2016,
+                width = 800,
+                height = 1200,
+                aniListAnimeEntries = aniListEntries,
+                verifiedAnimatedEntries = wikiEntries
+            )
+        )
+    }
 }

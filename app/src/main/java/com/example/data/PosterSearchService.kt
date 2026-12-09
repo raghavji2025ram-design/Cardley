@@ -20,8 +20,8 @@ import kotlin.math.abs
  * Fetches strictly separated 2:3 portrait posters from public HTTPS APIs without requiring an API key:
  * - ANIME: Only Anime (Anime Series, Anime Movies, OVAs, ONAs, Specials) via AniList + Jikan fallback.
  * - SERIES: Only non-anime TV Series via TVmaze + AniList cross-filter to strip dubbed/untagged anime.
- * - MOVIE: Only non-anime, non-cartoon feature Movies via IMDb Suggestion CDN + iTunes Search + AniList cross-filter.
- * - ANIMATED: Only non-anime Animated Movies & Cartoon Series via iTunes Animation + TVmaze Animation + AniList cross-filter.
+ * - MOVIE: Only non-anime, non-cartoon live-action feature Movies via IMDb + iTunes + Wikipedia/AniList cross-filter.
+ * - ANIMATED: Non-anime Animated/Cartoon Movies & Series via iTunes + IMDb + Wikipedia + TVmaze + AniList cross-filter.
  */
 class PosterSearchService {
 
@@ -279,6 +279,9 @@ class PosterSearchService {
         } else {
             null
         }
+        val wikiAnimDeferred = async {
+            runCatching { queryWikipediaAnimatedFilms(query) }.getOrDefault(emptyList())
+        }
 
         val imdbAttempt = imdbDeferred.await()
         val itunesUsAttempt = itunesUsDeferred.await()
@@ -303,12 +306,14 @@ class PosterSearchService {
         }
 
         val aniListMovies = aniListDeferred.await()
-        val animatedMovieEntries = (itunesUsRaw + itunesInRaw + itunesAnimatedProbeRaw)
+        val wikiAnimEntries = wikiAnimDeferred.await()
+        val itunesAnimatedEntries = (itunesUsRaw + itunesInRaw + itunesAnimatedProbeRaw)
             .filter { item ->
                 isAnimatedMovieMetadata(
                     primaryGenreName = item.primaryGenre,
                     artistName = item.artistName,
                     title = item.title,
+                    releaseYear = item.yearInt,
                     description = item.description
                 )
             }
@@ -316,7 +321,7 @@ class PosterSearchService {
                 val norm = normalizeTitle(item.title)
                 if (norm.isEmpty()) null else AnimatedTitleEntry(norm, item.yearInt)
             }
-            .distinct()
+        val animatedMovieEntries = (itunesAnimatedEntries + wikiAnimEntries).distinct()
 
         val seenKeys = HashSet<String>()
         val results = ArrayList<PosterSearchResult>(20)
@@ -403,12 +408,40 @@ class PosterSearchService {
         val itunesInDeferred = async {
             runCatching { queryItunesRawMovies(query, "IN", limit = 40) }
         }
-        val itunesAnimatedQueryDeferred = if (!hasAnimatedCue(query)) {
+        val hasAnimWord = hasAnimatedCue(query)
+        val itunesAnimatedQueryDeferred = if (!hasAnimWord) {
             async {
                 runCatching { queryItunesRawMovies("$query animated", "US", limit = 30) }
             }
         } else {
             null
+        }
+        val itunesCartoonQueryDeferred = if (!hasAnimWord) {
+            async {
+                runCatching { queryItunesRawMovies("$query cartoon", "US", limit = 25) }
+            }
+        } else {
+            null
+        }
+        val imdbDirectDeferred = async {
+            runCatching { queryImdbRawMovies(query) }
+        }
+        val imdbAnimDeferred = if (!hasAnimWord) {
+            async {
+                runCatching { queryImdbRawMovies("$query animated") }
+            }
+        } else {
+            null
+        }
+        val imdbCartoonDeferred = if (!hasAnimWord) {
+            async {
+                runCatching { queryImdbRawMovies("$query cartoon") }
+            }
+        } else {
+            null
+        }
+        val wikiAnimDeferred = async {
+            runCatching { queryWikipediaAnimatedFilms(query) }.getOrDefault(emptyList())
         }
         val tvmazeDeferred = async {
             runCatching {
@@ -420,26 +453,36 @@ class PosterSearchService {
         val itunesUsAttempt = itunesUsDeferred.await()
         val itunesInAttempt = itunesInDeferred.await()
         val itunesAnimAttempt = itunesAnimatedQueryDeferred?.await()
+        val itunesCartoonAttempt = itunesCartoonQueryDeferred?.await()
+        val imdbDirectAttempt = imdbDirectDeferred.await()
+        val imdbAnimAttempt = imdbAnimDeferred?.await()
+        val imdbCartoonAttempt = imdbCartoonDeferred?.await()
+        val wikiAnimEntries = wikiAnimDeferred.await()
         val tvmazeAttempt = tvmazeDeferred.await()
 
-        if (itunesUsAttempt.isFailure &&
+        val allSourcesFailed = itunesUsAttempt.isFailure &&
             itunesInAttempt.isFailure &&
             (itunesAnimAttempt == null || itunesAnimAttempt.isFailure) &&
+            (itunesCartoonAttempt == null || itunesCartoonAttempt.isFailure) &&
+            imdbDirectAttempt.isFailure &&
             tvmazeAttempt.isFailure
-        ) {
+        if (allSourcesFailed) {
             throw (itunesUsAttempt.exceptionOrNull()
+                ?: imdbDirectAttempt.exceptionOrNull()
                 ?: tvmazeAttempt.exceptionOrNull()
                 ?: IllegalStateException("Animated search failed"))
         }
 
         val aniListEntries = aniListDeferred.await()
         val seenKeys = HashSet<String>()
-        val results = ArrayList<PosterSearchResult>(18)
+        val results = ArrayList<PosterSearchResult>(22)
 
         val directItunes = itunesUsAttempt.getOrNull().orEmpty() + itunesInAttempt.getOrNull().orEmpty()
-        val animQueryItunes = itunesAnimAttempt?.getOrNull().orEmpty()
+        val animQueryItunes = itunesAnimAttempt?.getOrNull().orEmpty() +
+            itunesCartoonAttempt?.getOrNull().orEmpty()
         val animatedQueryTrackIds = animQueryItunes.mapTo(HashSet()) { it.trackId }
 
+        val allowedItunesAnimated = ArrayList<RawItunesMovie>()
         for (candidate in (directItunes + animQueryItunes)) {
             if (!isAllowedAnimatedMovieItem(
                     kind = candidate.kind,
@@ -449,11 +492,22 @@ class PosterSearchService {
                     releaseYear = candidate.yearInt,
                     description = candidate.description,
                     aniListAnimeEntries = aniListEntries,
-                    fromAnimatedQuery = candidate.trackId in animatedQueryTrackIds
+                    fromAnimatedQuery = candidate.trackId in animatedQueryTrackIds,
+                    verifiedAnimatedEntries = wikiAnimEntries
                 )
             ) {
                 continue
             }
+            allowedItunesAnimated.add(candidate)
+        }
+
+        val itunesAnimatedEntries = allowedItunesAnimated.mapNotNull { item ->
+            val norm = normalizeTitle(item.title)
+            if (norm.isEmpty()) null else AnimatedTitleEntry(norm, item.yearInt)
+        }
+        val verifiedAnimatedEntries = (itunesAnimatedEntries + wikiAnimEntries).distinct()
+
+        for (candidate in allowedItunesAnimated) {
             val key = "${normalizeTitle(candidate.title)}_${candidate.yearStr ?: ""}"
             if (seenKeys.add(key)) {
                 val subtitle = if (candidate.yearStr != null) {
@@ -471,11 +525,51 @@ class PosterSearchService {
                     )
                 )
             }
-            if (results.size >= 14) break
+            if (results.size >= 16) break
+        }
+
+        val allImdbAnimatedCandidates = imdbDirectAttempt.getOrNull().orEmpty() +
+            imdbAnimAttempt?.getOrNull().orEmpty() +
+            imdbCartoonAttempt?.getOrNull().orEmpty()
+        if (results.size < 16) {
+            for (candidate in allImdbAnimatedCandidates) {
+                if (!isAllowedAnimatedImdbMovie(
+                        qid = candidate.qid,
+                        q = candidate.q,
+                        title = candidate.title,
+                        castSubtitle = candidate.castSubtitle,
+                        releaseYear = candidate.yearInt,
+                        width = candidate.width,
+                        height = candidate.height,
+                        aniListAnimeEntries = aniListEntries,
+                        verifiedAnimatedEntries = verifiedAnimatedEntries
+                    )
+                ) {
+                    continue
+                }
+                val key = "${normalizeTitle(candidate.title)}_${candidate.yearStr ?: ""}"
+                if (seenKeys.add(key)) {
+                    val subtitle = if (candidate.yearStr != null) {
+                        "Animated Movie • ${candidate.yearStr}"
+                    } else {
+                        "Animated Movie"
+                    }
+                    results.add(
+                        PosterSearchResult(
+                            id = "imdb_anim_${candidate.imdbId}",
+                            title = candidate.title,
+                            subtitle = subtitle,
+                            posterUrl = candidate.posterUrl,
+                            category = MediaCategory.ANIMATED
+                        )
+                    )
+                }
+                if (results.size >= 16) break
+            }
         }
 
         val tvArray = tvmazeAttempt.getOrNull()
-        if (tvArray != null && results.size < 18) {
+        if (tvArray != null && results.size < 22) {
             for (i in 0 until tvArray.length()) {
                 val show = tvArray.optJSONObject(i)?.optJSONObject("show") ?: continue
                 val imageObj = show.optJSONObject("image") ?: continue
@@ -527,7 +621,7 @@ class PosterSearchService {
                         )
                     )
                 }
-                if (results.size >= 18) break
+                if (results.size >= 22) break
             }
         }
         results
@@ -641,6 +735,12 @@ class PosterSearchService {
             val title = item.optString("trackName").takeIf { it.isNotBlank() } ?: continue
             val yearStr = item.optString("releaseDate").takeIf { it.length >= 4 }?.substring(0, 4)
 
+            val shortDesc = item.optString("shortDescription")
+            val longDesc = item.optString("longDescription")
+            val combinedDesc = listOf(shortDesc, longDesc)
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
+
             list.add(
                 RawItunesMovie(
                     trackId = item.optLong("trackId", i.toLong()),
@@ -648,8 +748,7 @@ class PosterSearchService {
                     artistName = item.optString("artistName"),
                     kind = item.optString("kind"),
                     primaryGenre = item.optString("primaryGenreName"),
-                    description = item.optString("longDescription")
-                        .ifBlank { item.optString("shortDescription") },
+                    description = combinedDesc,
                     yearStr = yearStr,
                     yearInt = yearStr?.toIntOrNull(),
                     posterUrl = posterUrl
@@ -657,6 +756,39 @@ class PosterSearchService {
             )
         }
         return list
+    }
+
+    private fun queryWikipediaAnimatedFilms(query: String): List<AnimatedTitleEntry> {
+        val searchTerm = if (hasAnimatedCue(query)) "$query film" else "$query animated film"
+        val encoded = URLEncoder.encode(searchTerm, "UTF-8")
+        val url = "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=$encoded&srlimit=12&format=json&utf8=1"
+        val responseText = httpGet(url)
+        return parseWikipediaAnimatedFilms(responseText)
+    }
+
+    internal fun parseWikipediaAnimatedFilms(responseText: String): List<AnimatedTitleEntry> {
+        val root = JSONObject(responseText)
+        val searchArray = root.optJSONObject("query")
+            ?.optJSONArray("search") ?: return emptyList()
+        val entries = ArrayList<AnimatedTitleEntry>(searchArray.length())
+        for (i in 0 until searchArray.length()) {
+            val item = searchArray.optJSONObject(i) ?: continue
+            val rawTitle = item.optString("title")
+            if (rawTitle.isBlank()) continue
+            val rawSnippet = item.optString("snippet")
+            val cleanSnippet = HTML_TAG_REGEX.replace(rawSnippet, " ")
+            if (!WIKI_ANIMATED_SNIPPET_REGEX.containsMatchIn(cleanSnippet)) continue
+            if (WIKI_LIVE_ACTION_REGEX.containsMatchIn(cleanSnippet)) continue
+
+            val titleWithoutParens = rawTitle.replace(WIKI_PAREN_SUFFIX_REGEX, "").trim()
+            val normTitle = normalizeTitle(titleWithoutParens)
+            if (normTitle.isEmpty()) continue
+
+            val yearInt = YEAR_REGEX.find(rawTitle)?.value?.toIntOrNull()
+                ?: YEAR_REGEX.find(cleanSnippet)?.value?.toIntOrNull()
+            entries.add(AnimatedTitleEntry(titleNorm = normTitle, releaseYear = yearInt))
+        }
+        return entries.distinct()
     }
 
     private fun fetchAniListTitleEntries(
@@ -788,7 +920,7 @@ class PosterSearchService {
         if (matchesAnimatedEntry(normTitle, releaseYear, animatedMovieEntries)) {
             return false
         }
-        if (isKnownAnimatedTitle(title) || TITLE_ANIMATED_REGEX.containsMatchIn(title)) {
+        if (isKnownAnimatedTitle(title, releaseYear) || TITLE_ANIMATED_REGEX.containsMatchIn(title)) {
             return false
         }
         if (ANIMATION_CAST_OR_CREATOR_CUES.any { it in subtitleLower }) {
@@ -833,6 +965,7 @@ class PosterSearchService {
                 primaryGenreName = primaryGenreName,
                 artistName = artistName,
                 title = title,
+                releaseYear = releaseYear,
                 description = description
             )
         ) {
@@ -878,7 +1011,8 @@ class PosterSearchService {
         releaseYear: Int?,
         description: String,
         aniListAnimeEntries: List<AniListTitleEntry>,
-        fromAnimatedQuery: Boolean = false
+        fromAnimatedQuery: Boolean = false,
+        verifiedAnimatedEntries: List<AnimatedTitleEntry> = emptyList()
     ): Boolean {
         if (kind.isNotBlank() && !kind.equals("feature-movie", ignoreCase = true)) {
             return false
@@ -890,25 +1024,27 @@ class PosterSearchService {
         if (ANIME_CREATOR_KEYWORDS.any { it in artistLower }) {
             return false
         }
-        if (ANIME_WORD_REGEX.containsMatchIn("$title $description")) {
+        if (ANIME_WORD_REGEX.containsMatchIn(title)) {
             return false
         }
+        val normTitle = normalizeTitle(title)
         val isAnimatedCandidate = primaryGenreName.equals("Animation", ignoreCase = true) ||
+            matchesAnimatedEntry(normTitle, releaseYear, verifiedAnimatedEntries) ||
             (primaryGenreName.equals("Kids & Family", ignoreCase = true) &&
                 (fromAnimatedQuery ||
                     hasAnimatedCue("$title $artistName $description") ||
-                    isKnownAnimatedTitle(title))) ||
+                    isKnownAnimatedTitle(title, releaseYear))) ||
             isAnimatedMovieMetadata(
                 primaryGenreName = primaryGenreName,
                 artistName = artistName,
                 title = title,
+                releaseYear = releaseYear,
                 description = description
             )
         if (!isAnimatedCandidate) {
             return false
         }
         if (aniListAnimeEntries.isNotEmpty()) {
-            val normTitle = normalizeTitle(title)
             val matchesAnime = aniListAnimeEntries.any { entry ->
                 val titleHit = titlesMatch(normTitle, entry.englishNorm) ||
                     titlesMatch(normTitle, entry.romajiNorm)
@@ -921,6 +1057,56 @@ class PosterSearchService {
             if (matchesAnime) return false
         }
         return true
+    }
+
+    internal fun isAllowedAnimatedImdbMovie(
+        qid: String,
+        q: String,
+        title: String,
+        castSubtitle: String,
+        releaseYear: Int?,
+        width: Int,
+        height: Int,
+        aniListAnimeEntries: List<AniListTitleEntry>,
+        verifiedAnimatedEntries: List<AnimatedTitleEntry> = emptyList()
+    ): Boolean {
+        val isMovieKind = qid.equals("movie", ignoreCase = true) ||
+            qid.equals("tvMovie", ignoreCase = true) ||
+            (qid.isBlank() && (q.equals("feature", ignoreCase = true) ||
+                q.equals("TV movie", ignoreCase = true) ||
+                q.equals("movie", ignoreCase = true)))
+        if (!isMovieKind) return false
+
+        if (width > 0 && height > 0 && height <= width) {
+            return false
+        }
+        if (ANIME_WORD_REGEX.containsMatchIn("$title $castSubtitle")) {
+            return false
+        }
+        val subtitleLower = castSubtitle.lowercase()
+        if (ANIME_CREATOR_KEYWORDS.any { it in subtitleLower }) {
+            return false
+        }
+
+        val normTitle = normalizeTitle(title)
+        if (aniListAnimeEntries.isNotEmpty()) {
+            val matchesAnime = aniListAnimeEntries.any { entry ->
+                val titleHit = titlesMatch(normTitle, entry.englishNorm) ||
+                    titlesMatch(normTitle, entry.romajiNorm)
+                if (!titleHit) return@any false
+                if (releaseYear != null && entry.seasonYear > 0) {
+                    abs(releaseYear - entry.seasonYear) <= 2
+                } else {
+                    entry.seasonYear > 0
+                }
+            }
+            if (matchesAnime) return false
+        }
+
+        return matchesAnimatedEntry(normTitle, releaseYear, verifiedAnimatedEntries) ||
+            isKnownAnimatedTitle(title, releaseYear) ||
+            TITLE_ANIMATED_REGEX.containsMatchIn(title) ||
+            ANIMATION_CAST_OR_CREATOR_CUES.any { it in subtitleLower }
     }
 
     internal fun isAllowedAnimatedShow(
@@ -954,10 +1140,11 @@ class PosterSearchService {
         primaryGenreName: String,
         artistName: String,
         title: String,
+        releaseYear: Int? = null,
         description: String
     ): Boolean {
         if (primaryGenreName.equals("Animation", ignoreCase = true)) return true
-        if (isKnownAnimatedTitle(title) || TITLE_ANIMATED_REGEX.containsMatchIn(title)) return true
+        if (isKnownAnimatedTitle(title, releaseYear) || TITLE_ANIMATED_REGEX.containsMatchIn(title)) return true
         val artistAndDesc = "$artistName $description".lowercase()
         if (ANIMATION_STUDIO_OR_DIRECTOR_CUES.any { it in artistAndDesc }) return true
         if (primaryGenreName.equals("Kids & Family", ignoreCase = true) &&
@@ -982,9 +1169,13 @@ class PosterSearchService {
         }
     }
 
-    private fun isKnownAnimatedTitle(title: String): Boolean {
+    private fun isKnownAnimatedTitle(title: String, releaseYear: Int? = null): Boolean {
         val norm = normalizeTitle(title)
         if (norm.isEmpty()) return false
+        val exactYear = EXACT_ANIMATED_TITLE_YEARS[norm]
+        if (exactYear != null && (releaseYear == null || abs(releaseYear - exactYear) <= 1)) {
+            return true
+        }
         return KNOWN_ANIMATED_FRANCHISES.any { franchise ->
             norm == franchise || (franchise.length >= 6 && norm.contains(franchise))
         }
@@ -1092,12 +1283,23 @@ class PosterSearchService {
             "cloverworks",
             "a-1 pictures"
         )
+        private val YEAR_REGEX = Regex("\\b(19|20)\\d{2}\\b")
+        private val HTML_TAG_REGEX = Regex("<[^>]+>")
+        private val WIKI_PAREN_SUFFIX_REGEX = Regex("\\s*\\([^)]*\\)\\s*$")
+        private val WIKI_ANIMATED_SNIPPET_REGEX = Regex(
+            "\\b(animated|computer-animated|cg-animated|stop-motion|2d animated|3d animated|cartoon)\\b.{0,45}\\b(film|movie|feature|short|musical|comedy|adventure|superhero|sci-fi|fantasy)\\b",
+            RegexOption.IGNORE_CASE
+        )
+        private val WIKI_LIVE_ACTION_REGEX = Regex(
+            "\\bis (?:a|an) .{0,45}\\blive-action\\b",
+            RegexOption.IGNORE_CASE
+        )
         private val ANIMATED_FEATURE_DESC_REGEX = Regex(
             "\\b(animated feature|animated film|animated movie|animated adventure|animated comedy|animated fantasy|animated musical|computer-animated|cg-animated|3d[- ]animated|stop-motion|claymation|hand-drawn)\\b",
             RegexOption.IGNORE_CASE
         )
         private val TITLE_ANIMATED_REGEX = Regex(
-            "\\b(spider-verse|lego|animated|cartoon|mask of the phantasm|under the red hood|flashpoint paradox|killing joke|mutant mayhem)\\b",
+            "\\b(spider-verse|lego|animated|cartoon|mask of the phantasm|under the red hood|flashpoint paradox|killing joke|mutant mayhem|clone wars|ultimate avengers|next avengers|planet hulk|hulk vs|tom and jerry|tom & jerry|ben 10|looney tunes|chhota bheem|motu patlu)\\b",
             RegexOption.IGNORE_CASE
         )
         private val ANIMATION_STUDIO_OR_DIRECTOR_CUES = listOf(
@@ -1115,6 +1317,13 @@ class PosterSearchService {
             "cartoon saloon",
             "nickelodeon movies",
             "cartoon network",
+            "john lasseter",
+            "brad bird",
+            "rich moore",
+            "chris buck",
+            "jennifer lee",
+            "phil lord",
+            "christopher miller",
             "pete docter",
             "andrew stanton",
             "lee unkrich",
@@ -1138,7 +1347,26 @@ class PosterSearchService {
             "byron howard",
             "jared bush",
             "bob persichetti",
+            "peter ramsey",
             "joaquim dos santos",
+            "kemp powers",
+            "rob minkoff",
+            "roger allers",
+            "gary trousdale",
+            "kirk wise",
+            "chris williams",
+            "don hall",
+            "josh cooley",
+            "dan scanlon",
+            "kelsey mann",
+            "joel crawford",
+            "tom mcgrath",
+            "tim johnson",
+            "kris pearn",
+            "conrad vernon",
+            "kelly asbury",
+            "jeff rowe",
+            "stephen hillenburg",
             "bruce timm",
             "jay oliva",
             "sam liu",
@@ -1158,8 +1386,41 @@ class PosterSearchService {
             "nick park",
             "henry selick",
             "john lasseter",
+            "brad bird",
+            "chris buck",
             "kevin conroy",
             "mark hamill"
+        )
+        private val EXACT_ANIMATED_TITLE_YEARS = mapOf(
+            "coco" to 2017,
+            "cars" to 2006,
+            "cars2" to 2011,
+            "cars3" to 2017,
+            "up" to 2009,
+            "brave" to 2012,
+            "luca" to 2021,
+            "soul" to 2020,
+            "bolt" to 2008,
+            "onward" to 2020,
+            "elemental" to 2023,
+            "moana" to 2016,
+            "moana2" to 2024,
+            "rio" to 2011,
+            "rio2" to 2014,
+            "sing" to 2016,
+            "sing2" to 2021,
+            "klaus" to 2019,
+            "nimona" to 2023,
+            "aladdin" to 1992,
+            "mulan" to 1998,
+            "cinderella" to 1950,
+            "pinocchio" to 1940,
+            "thelionking" to 1994,
+            "beautyandthebeast" to 1991,
+            "thelittlemermaid" to 1989,
+            "thejunglebook" to 1967,
+            "peterpan" to 1953,
+            "hanuman" to 2005
         )
         private val KNOWN_ANIMATED_FRANCHISES = listOf(
             "toystory",
@@ -1180,32 +1441,66 @@ class PosterSearchService {
             "wreckitralph",
             "ralphbreakstheinternet",
             "bighero6",
+            "abugslife",
+            "thegooddinosaur",
+            "liloandstitch",
+            "lilostitch",
+            "emperorsnewgroove",
+            "atlantisthelostempire",
+            "treasureplanet",
+            "brotherbear",
+            "princessandthefrog",
+            "rayaandthelastdragon",
             "shrek",
             "pussinboots",
             "kungfupanda",
             "madagascar",
             "megamind",
+            "howtotrainyourdragon",
             "despicableme",
             "minions",
             "hoteltransylvania",
             "iceage",
+            "thecroods",
+            "riseoftheguardians",
             "thebadguys",
             "thewildrobot",
             "turningred",
             "coraline",
+            "paranorman",
+            "kuboandthetwostrings",
+            "theirongiant",
+            "mitchellsvsthemachines",
+            "theseabeast",
             "spiderverse",
             "intothespiderverse",
             "acrossthespiderverse",
             "thelegomovie",
             "thelegobatmanmovie",
+            "thelegoninjagomovie",
             "thesupermariobrosmovie",
             "transformersone",
+            "ultimateavengers",
+            "nextavengers",
+            "planethulk",
+            "thortalesofasgard",
+            "dcleagueofsuperpets",
+            "tmntmutantmayhem",
             "chhotabheem",
             "motupatlu",
+            "returnofhanuman",
+            "krishnaaurkans",
+            "balganesh",
+            "roadsideromeo",
+            "delhisafari",
             "bossbaby",
-            "kungfu",
-            "pawpatrol"
-        ).filter { it != "kungfu" } // keep only unambiguous animated franchises
+            "pawpatrol",
+            "thesecretlifeofpets",
+            "fantasticmrfox",
+            "isleofdogs",
+            "chickenrun",
+            "shaunthesheep"
+        )
         private val ANIMATED_CUES = (listOf(
             "animated",
             "animation",
