@@ -11,6 +11,8 @@ import java.util.UUID
  * @property backPath Local JPEG file path for the back face (null = use default/bg).
  * @property isPlaceholder True only for initial/refill empty slots in Favorites.
  * @property sourceWatchingId Original Watching card ID if copied into Favorites via swipe.
+ * @property sourceResultId Online search result ID if added via Poster Search.
+ * @property releaseYear Release year string for remake-safe duplicate detection.
  */
 data class PosterCard(
     val id: String = UUID.randomUUID().toString(),
@@ -18,7 +20,9 @@ data class PosterCard(
     val frontPath: String? = null,
     val backPath: String? = null,
     val isPlaceholder: Boolean = false,
-    val sourceWatchingId: String? = null
+    val sourceWatchingId: String? = null,
+    val sourceResultId: String? = null,
+    val releaseYear: String = ""
 )
 
 enum class RotationSpeed(val intervalMs: Long) {

@@ -341,6 +341,8 @@ class PosterRepository(private val context: Context) {
                         put("frontAsset", registerImage(card.frontPath))
                         put("backAsset", registerImage(card.backPath))
                         put("sourceWatchingId", card.sourceWatchingId ?: "")
+                        put("sourceResultId", card.sourceResultId ?: "")
+                        put("releaseYear", card.releaseYear)
                     }
                     array.put(obj)
                 }
@@ -483,7 +485,9 @@ class PosterRepository(private val context: Context) {
                             frontPath = resolveAssetPath(frontAsset),
                             backPath = resolveAssetPath(backAsset),
                             isPlaceholder = false,
-                            sourceWatchingId = obj.optString("sourceWatchingId").takeIf { it.isNotBlank() }
+                            sourceWatchingId = obj.optString("sourceWatchingId").takeIf { it.isNotBlank() },
+                            sourceResultId = obj.optString("sourceResultId").takeIf { it.isNotBlank() },
+                            releaseYear = obj.optString("releaseYear", "")
                         )
                     )
                 }
@@ -622,7 +626,9 @@ class PosterRepository(private val context: Context) {
                     frontPath = frontPath,
                     backPath = backPath,
                     isPlaceholder = obj.optBoolean("isPlaceholder", false),
-                    sourceWatchingId = obj.optString("sourceWatchingId").takeIf { it.isNotBlank() }
+                    sourceWatchingId = obj.optString("sourceWatchingId").takeIf { it.isNotBlank() },
+                    sourceResultId = obj.optString("sourceResultId").takeIf { it.isNotBlank() },
+                    releaseYear = obj.optString("releaseYear", "")
                 )
             )
         }
@@ -639,6 +645,8 @@ class PosterRepository(private val context: Context) {
                 put("backPath", card.backPath ?: "")
                 put("isPlaceholder", card.isPlaceholder)
                 put("sourceWatchingId", card.sourceWatchingId ?: "")
+                put("sourceResultId", card.sourceResultId ?: "")
+                put("releaseYear", card.releaseYear)
             }
             array.put(obj)
         }

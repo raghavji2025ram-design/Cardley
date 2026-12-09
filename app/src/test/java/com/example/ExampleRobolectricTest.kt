@@ -704,5 +704,141 @@ class ExampleRobolectricTest {
                 aniListAnimeEntries = aniListEntries
             )
         )
+        assertTrue(
+            service.isAllowedAnimatedMovieItem(
+                kind = "feature-movie",
+                primaryGenreName = "Kids & Family",
+                artistName = "John Lasseter",
+                title = "Toy Story",
+                releaseYear = 1995,
+                description = "A cowboy doll is profoundly threatened when a new spaceman figure supplants him.",
+                aniListAnimeEntries = aniListEntries
+            )
+        )
+        assertTrue(
+            service.isAllowedAnimatedMovieItem(
+                kind = "feature-movie",
+                primaryGenreName = "Kids & Family",
+                artistName = "Chris Buck",
+                title = "Frozen",
+                releaseYear = 2013,
+                description = "Fearless optimist Anna sets off on an epic journey.",
+                aniListAnimeEntries = aniListEntries
+            )
+        )
+        assertFalse(
+            service.isAllowedMovieItem(
+                kind = "feature-movie",
+                primaryGenreName = "Kids & Family",
+                artistName = "John Lasseter",
+                title = "Toy Story",
+                releaseYear = 1995,
+                description = "A cowboy doll is profoundly threatened when a new spaceman figure supplants him.",
+                aniListAnimeMovies = aniListEntries
+            )
+        )
+        assertFalse(
+            service.isAllowedImdbMovie(
+                qid = "movie",
+                q = "feature",
+                title = "Toy Story",
+                castSubtitle = "Tom Hanks, Tim Allen",
+                releaseYear = 1995,
+                width = 800,
+                height = 1200,
+                aniListAnimeMovies = aniListEntries,
+                animatedMovieEntries = listOf(
+                    com.example.data.PosterSearchService.AnimatedTitleEntry("toystory", 1995)
+                )
+            )
+        )
+        assertTrue(
+            service.isAllowedImdbMovie(
+                qid = "movie",
+                q = "feature",
+                title = "The Batman",
+                castSubtitle = "Robert Pattinson, Zoë Kravitz",
+                releaseYear = 2022,
+                width = 800,
+                height = 1200,
+                aniListAnimeMovies = aniListEntries,
+                animatedMovieEntries = listOf(
+                    com.example.data.PosterSearchService.AnimatedTitleEntry("thebatmanvdracula", 2005)
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `duplicate card detection blocks existing watching or favorite cards and unlocks after removal`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = com.example.data.PosterRepository(context)
+        val existingWatch = com.example.model.PosterCard(
+            id = "watch_dup_1",
+            title = "Toy Story",
+            sourceResultId = "itunes_anim_101",
+            releaseYear = "1995"
+        )
+        val existingFav = com.example.model.PosterCard(
+            id = "fav_dup_2",
+            title = "Spider-Man: Into the Spider-Verse",
+            sourceResultId = "itunes_anim_202",
+            releaseYear = "2018"
+        )
+        repo.saveState(
+            activeCategory = MediaCategory.ANIMATED,
+            categories = mapOf(
+                MediaCategory.ANIMATED to com.example.model.CategoryCollection(
+                    favorites = listOf(existingFav),
+                    watching = listOf(existingWatch)
+                )
+            ),
+            settings = com.example.model.PosterSettings()
+        )
+
+        val vm = createViewModel()
+        val toyStoryResult = com.example.model.PosterSearchResult(
+            id = "itunes_anim_101",
+            title = "Toy Story",
+            subtitle = "Animated Movie • 1995",
+            posterUrl = "https://example.com/toy.jpg",
+            category = MediaCategory.ANIMATED
+        )
+        val spiderVerseOtherProvider = com.example.model.PosterSearchResult(
+            id = "other_provider_999",
+            title = "Spider-Man: Into the Spider-Verse",
+            subtitle = "Animated Movie • 2018",
+            posterUrl = "https://example.com/sv.jpg",
+            category = MediaCategory.ANIMATED
+        )
+
+        val colBefore = com.example.model.CategoryCollection(
+            favorites = vm.uiState.value.favorites,
+            watching = vm.uiState.value.watching
+        )
+        assertTrue(vm.isResultAlreadyInCollection(toyStoryResult, colBefore))
+        assertTrue(vm.isResultAlreadyInCollection(spiderVerseOtherProvider, colBefore))
+
+        // Trying to add duplicate shows duplicate toast and leaves count unchanged
+        vm.addSearchPosterToWatching(toyStoryResult)
+        assertEquals(1, vm.uiState.value.watching.size)
+        assertEquals("Card already exists in this section", vm.uiState.value.activeToast?.message)
+
+        // Removing from Experience unlocks Toy Story for re-adding
+        vm.removeCenterWatchingCard()
+        val colAfterWatchRemove = com.example.model.CategoryCollection(
+            favorites = vm.uiState.value.favorites,
+            watching = vm.uiState.value.watching
+        )
+        assertFalse(vm.isResultAlreadyInCollection(toyStoryResult, colAfterWatchRemove))
+        assertTrue(vm.isResultAlreadyInCollection(spiderVerseOtherProvider, colAfterWatchRemove))
+
+        // Removing from Favorites unlocks Spider-Verse for re-adding
+        vm.removeCenterFavoriteCard()
+        val colAfterFavRemove = com.example.model.CategoryCollection(
+            favorites = vm.uiState.value.favorites,
+            watching = vm.uiState.value.watching
+        )
+        assertFalse(vm.isResultAlreadyInCollection(spiderVerseOtherProvider, colAfterFavRemove))
     }
 }

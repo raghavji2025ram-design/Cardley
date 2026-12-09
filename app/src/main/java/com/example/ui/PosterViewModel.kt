@@ -124,7 +124,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 watchingCenterIndex = nextCollection.watchingCenterIndex,
                 isFavoritesCenterFlipped = false,
                 isWatchingCenterFlipped = false
-            )
+            ).withRecomputedAddedIds()
         }
         if (didChange) {
             playSectionChangeIfEnabled()
@@ -225,7 +225,9 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             frontPath = sourceCard.frontPath,
             backPath = sourceCard.backPath,
             isPlaceholder = false,
-            sourceWatchingId = sourceCard.id
+            sourceWatchingId = sourceCard.id,
+            sourceResultId = sourceCard.sourceResultId,
+            releaseYear = sourceCard.releaseYear
         )
 
         _uiState.update { state ->
@@ -418,7 +420,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 searchCategory = state.activeCategory,
                 searchQuery = if (categoryChanged) "" else state.searchQuery,
                 searchResultsState = if (categoryChanged) SearchResultsState.Idle else state.searchResultsState
-            )
+            ).withRecomputedAddedIds()
         }
     }
 
@@ -428,7 +430,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setSearchCategory(category: MediaCategory) {
-        _uiState.update { it.copy(searchCategory = category) }
+        _uiState.update { it.copy(searchCategory = category).withRecomputedAddedIds() }
         val query = _uiState.value.searchQuery
         if (query.isNotBlank()) {
             triggerSearch(query = query, category = category, debounceMs = 0L)
@@ -440,7 +442,12 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
             searchJob?.cancel()
-            _uiState.update { it.copy(searchResultsState = SearchResultsState.Idle) }
+            _uiState.update {
+                it.copy(
+                    searchResultsState = SearchResultsState.Idle,
+                    addedSearchIds = emptySet()
+                )
+            }
             return
         }
         triggerSearch(query = trimmed, category = _uiState.value.searchCategory, debounceMs = 450L)
@@ -451,7 +458,12 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         val trimmed = state.searchQuery.trim()
         if (trimmed.isEmpty()) {
             searchJob?.cancel()
-            _uiState.update { it.copy(searchResultsState = SearchResultsState.Idle) }
+            _uiState.update {
+                it.copy(
+                    searchResultsState = SearchResultsState.Idle,
+                    addedSearchIds = emptySet()
+                )
+            }
             return
         }
         triggerSearch(query = trimmed, category = state.searchCategory, debounceMs = 0L)
@@ -463,7 +475,12 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             if (debounceMs > 0L) {
                 delay(debounceMs)
             }
-            _uiState.update { it.copy(searchResultsState = SearchResultsState.Loading) }
+            _uiState.update {
+                it.copy(
+                    searchResultsState = SearchResultsState.Loading,
+                    addedSearchIds = emptySet()
+                )
+            }
             val result = searchService.searchPosters(query = query, category = category)
             _uiState.update { current ->
                 if (current.searchQuery.trim() != query || current.searchCategory != category) {
@@ -477,10 +494,13 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                             } else {
                                 SearchResultsState.Success(items)
                             }
-                        )
+                        ).withRecomputedAddedIds()
                     },
                     onFailure = {
-                        current.copy(searchResultsState = SearchResultsState.Error)
+                        current.copy(
+                            searchResultsState = SearchResultsState.Error,
+                            addedSearchIds = emptySet()
+                        )
                     }
                 )
             }
@@ -490,7 +510,18 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
     fun addSearchPosterToWatching(result: PosterSearchResult) {
         val current = _uiState.value
         if (result.category != current.activeCategory) return
-        if (result.id in current.addingSearchIds || result.id in current.addedSearchIds) return
+        if (result.id in current.addingSearchIds) return
+        val activeCollection = current.collectionFor(current.activeCategory)
+        if (result.id in current.addedSearchIds || isResultAlreadyInCollection(result, activeCollection)) {
+            _uiState.update { it.withRecomputedAddedIds() }
+            showToast(
+                getLocalizedString(
+                    R.string.toast_card_already_exists,
+                    R.string.toast_card_already_exists_hi
+                )
+            )
+            return
+        }
         playSwipeToExperienceIfEnabled()
 
         _uiState.update { it.copy(addingSearchIds = it.addingSearchIds + result.id) }
@@ -510,8 +541,11 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             val newCard = PosterCard(
                 title = result.title,
                 frontPath = savedPath,
-                isPlaceholder = false
+                isPlaceholder = false,
+                sourceResultId = result.id,
+                releaseYear = extractReleaseYear(result.subtitle)
             )
+            var skippedAsDuplicate = false
             _uiState.update { state ->
                 val targetCategory = state.activeCategory
                 if (result.category != targetCategory) {
@@ -526,6 +560,12 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
                 val targetCol = syncedCategories[targetCategory] ?: CategoryCollection()
+                if (isResultAlreadyInCollection(result, targetCol)) {
+                    skippedAsDuplicate = true
+                    return@update state.copy(
+                        addingSearchIds = state.addingSearchIds - result.id
+                    ).withRecomputedAddedIds()
+                }
                 val updatedWatching = targetCol.watching + newCard
                 val updatedCol = targetCol.copy(
                     watching = updatedWatching,
@@ -543,9 +583,18 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                     watchingCenterIndex = nextActiveCol.watchingCenterIndex,
                     isFavoritesCenterFlipped = false,
                     isWatchingCenterFlipped = false,
-                    addingSearchIds = state.addingSearchIds - result.id,
-                    addedSearchIds = state.addedSearchIds + result.id
+                    addingSearchIds = state.addingSearchIds - result.id
+                ).withRecomputedAddedIds()
+            }
+            if (skippedAsDuplicate) {
+                pruneUnusedFiles()
+                showToast(
+                    getLocalizedString(
+                        R.string.toast_card_already_exists,
+                        R.string.toast_card_already_exists_hi
+                    )
                 )
+                return@launch
             }
             persistCurrentState()
             pruneUnusedFiles()
@@ -641,7 +690,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                         watchingCenterIndex = 0,
                         isFavoritesCenterFlipped = false,
                         isWatchingCenterFlipped = false
-                    )
+                    ).withRecomputedAddedIds()
                 } else {
                     totalImported = imported.favorites.size + imported.watching.size
                     state.withActiveCollectionUpdated(
@@ -705,7 +754,7 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             watchingCenterIndex = watchingCenterIndex,
             isFavoritesCenterFlipped = isFavoritesCenterFlipped,
             isWatchingCenterFlipped = isWatchingCenterFlipped
-        )
+        ).withRecomputedAddedIds()
     }
 
     private fun PosterBoxUiState.withCollectionReplaced(
@@ -729,7 +778,46 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             )
         } else {
             copy(categories = updatedMap)
+        }.withRecomputedAddedIds()
+    }
+
+    private fun PosterBoxUiState.withRecomputedAddedIds(): PosterBoxUiState {
+        val results = (searchResultsState as? SearchResultsState.Success)?.items
+            ?: return if (addedSearchIds.isEmpty()) this else copy(addedSearchIds = emptySet())
+        val targetCollection = collectionFor(searchCategory)
+        val matchedIds = results
+            .filter { isResultAlreadyInCollection(it, targetCollection) }
+            .mapTo(HashSet()) { it.id }
+        return if (matchedIds == addedSearchIds) this else copy(addedSearchIds = matchedIds)
+    }
+
+    internal fun isResultAlreadyInCollection(
+        result: PosterSearchResult,
+        collection: CategoryCollection
+    ): Boolean {
+        val existingCards = (collection.watching + collection.favorites).filterNot { it.isPlaceholder }
+        if (existingCards.isEmpty()) return false
+        val resultNorm = normalizeDuplicateTitle(result.title)
+        val resultYear = extractReleaseYear(result.subtitle)
+
+        return existingCards.any { card ->
+            if (!card.sourceResultId.isNullOrBlank() && card.sourceResultId == result.id) {
+                return@any true
+            }
+            val cardNorm = normalizeDuplicateTitle(card.title)
+            if (resultNorm.isBlank() || cardNorm.isBlank() || cardNorm != resultNorm) {
+                return@any false
+            }
+            card.releaseYear.isBlank() || resultYear.isBlank() || card.releaseYear == resultYear
         }
+    }
+
+    private fun normalizeDuplicateTitle(value: String): String {
+        return value.lowercase().replace(Regex("[^a-z0-9]"), "")
+    }
+
+    private fun extractReleaseYear(subtitle: String): String {
+        return YEAR_REGEX.find(subtitle)?.value ?: ""
     }
 
     private fun updateSettings(transform: (PosterSettings) -> PosterSettings) {
@@ -836,5 +924,9 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             AppLanguage.HINGLISH -> hiResId
         }
         return getApplication<Application>().getString(resId, arg)
+    }
+
+    companion object {
+        private val YEAR_REGEX = Regex("\\b(19|20)\\d{2}\\b")
     }
 }
