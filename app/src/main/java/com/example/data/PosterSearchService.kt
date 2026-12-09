@@ -110,14 +110,13 @@ class PosterSearchService {
                         val aniListSearchDeferred = async {
                             runCatching { queryAniList(result.title) }.getOrDefault(emptyList())
                         }
-                        val kitsuDeferred = async {
+                        val wikiDeferred = async {
                             runCatching {
-                                queryKitsuAnimePosters(result.title, targetNorm, targetYear)
-                            }.getOrDefault(emptyList())
-                        }
-                        val shikimoriDeferred = async {
-                            runCatching {
-                                queryShikimoriAnimePosters(result.title, targetNorm)
+                                queryWikipediaPosterVariants(
+                                    title = result.title,
+                                    expectedYear = targetYear,
+                                    searchSuffix = "anime"
+                                )
                             }.getOrDefault(emptyList())
                         }
                         val jikanSearchDeferred = async {
@@ -131,29 +130,115 @@ class PosterSearchService {
                             null
                         }
 
-                        justWatchDeferred.await().forEach { v ->
-                            addVariant(v.id, v.label, v.posterUrl)
-                        }
-                        kitsuDeferred.await().forEach { v ->
-                            addVariant(v.id, v.label, v.posterUrl)
-                        }
-                        shikimoriDeferred.await().forEach { v ->
-                            addVariant(v.id, v.label, v.posterUrl)
+                        // Resolve AniList metadata first (fast ~150ms) to get romajiTitle, idMal & relations
+                        val aniListMedia = aniListMediaDeferred?.await()
+                        val romajiTitle = aniListMedia?.romajiTitle
+                            ?.takeIf { it.isNotBlank() && !it.equals(result.title, ignoreCase = true) }
+                        val targetNorms = buildSet {
+                            if (targetNorm.isNotBlank()) add(targetNorm)
+                            aniListMedia?.englishTitle?.let(::normalizeTitle)?.takeIf { it.isNotBlank() }?.let(::add)
+                            aniListMedia?.romajiTitle?.let(::normalizeTitle)?.takeIf { it.isNotBlank() }?.let(::add)
                         }
 
-                        val aniListMedia = aniListMediaDeferred?.await()
+                        val kitsuPrimaryDef = async {
+                            runCatching {
+                                queryKitsuAnimePosters(result.title, targetNorms, targetYear)
+                            }.getOrDefault(emptyList())
+                        }
+                        val kitsuRomajiDef = if (romajiTitle != null) {
+                            async {
+                                runCatching {
+                                    queryKitsuAnimePosters(romajiTitle, targetNorms, targetYear)
+                                }.getOrDefault(emptyList())
+                            }
+                        } else {
+                            null
+                        }
+                        val shikimoriPrimaryDef = async {
+                            runCatching {
+                                queryShikimoriAnimePosters(result.title, targetNorms)
+                            }.getOrDefault(emptyList())
+                        }
+                        val shikimoriRomajiDef = if (romajiTitle != null) {
+                            async {
+                                runCatching {
+                                    queryShikimoriAnimePosters(romajiTitle, targetNorms)
+                                }.getOrDefault(emptyList())
+                            }
+                        } else {
+                            null
+                        }
+                        val justWatchRomajiDef = if (romajiTitle != null) {
+                            async {
+                                runCatching {
+                                    queryJustWatchPosterVariants(
+                                        title = romajiTitle,
+                                        expectedYear = targetYear,
+                                        preferShow = isShowType,
+                                        preferMovie = false,
+                                        targetNormsOverride = targetNorms
+                                    )
+                                }.getOrDefault(emptyList())
+                            }
+                        } else {
+                            null
+                        }
+                        val tvMazeAnimeDef = async {
+                            runCatching {
+                                queryTvMazeAnimePosters(
+                                    queries = listOfNotNull(result.title, romajiTitle).distinct(),
+                                    targetNorms = targetNorms,
+                                    targetYear = targetYear
+                                )
+                            }.getOrDefault(emptyList())
+                        }
+
                         if (aniListMedia != null && !aniListMedia.posterUrl.isNullOrBlank()) {
                             addVariant("anilist_main_${directAniListId}", "AniList HD", aniListMedia.posterUrl)
                         }
+                        aniListMedia?.relationPosters.orEmpty().forEach { v ->
+                            addVariant(v.id, v.label, v.posterUrl)
+                        }
+
+                        justWatchDeferred.await().forEach { v ->
+                            addVariant(v.id, v.label, v.posterUrl)
+                        }
+                        justWatchRomajiDef?.await()?.forEach { v ->
+                            addVariant(v.id, v.label, v.posterUrl)
+                        }
+                        tvMazeAnimeDef.await().forEach { v ->
+                            addVariant(v.id, v.label, v.posterUrl)
+                        }
+                        kitsuPrimaryDef.await().forEach { v ->
+                            addVariant(v.id, v.label, v.posterUrl)
+                        }
+                        kitsuRomajiDef?.await()?.forEach { v ->
+                            addVariant(v.id, v.label, v.posterUrl)
+                        }
+                        shikimoriPrimaryDef.await().forEach { v ->
+                            addVariant(v.id, v.label, v.posterUrl)
+                        }
+                        shikimoriRomajiDef?.await()?.forEach { v ->
+                            addVariant(v.id, v.label, v.posterUrl)
+                        }
+                        wikiDeferred.await().forEach { v ->
+                            addVariant(v.id, v.label, v.posterUrl)
+                        }
 
                         aniListSearchDeferred.await()
-                            .filter { titlesLooseMatch(normalizeTitle(it.title), targetNorm) }
+                            .filter { item ->
+                                val itemNorm = normalizeTitle(item.title)
+                                targetNorms.any { norm -> titlesLooseMatch(itemNorm, norm) }
+                            }
                             .forEachIndexed { idx, item ->
                                 addVariant("anilist_var_${idx}_${item.id}", "AniList Poster", item.posterUrl)
                             }
 
                         val jikanMatches = jikanSearchDeferred.await()
-                            .filter { titlesLooseMatch(normalizeTitle(it.title), targetNorm) }
+                            .filter { item ->
+                                val itemNorm = normalizeTitle(item.title)
+                                targetNorms.any { norm -> titlesLooseMatch(itemNorm, norm) }
+                            }
                         jikanMatches.forEachIndexed { idx, item ->
                             addVariant("jikan_var_${idx}_${item.id}", "MAL Key Art", item.posterUrl)
                         }
@@ -165,8 +250,14 @@ class PosterSearchService {
                                 ?.removePrefix("jikan_")
                                 ?.toIntOrNull()
 
+                        if (resolvedMalId != null && variants.size < 12) {
+                            runCatching { queryShikimoriAnimeById(resolvedMalId) }
+                                .getOrNull()
+                                ?.let { v -> addVariant(v.id, v.label, v.posterUrl) }
+                        }
+
                         val jikanPictures = directPicturesDeferred?.await()
-                            ?: if (resolvedMalId != null) {
+                            ?: if (resolvedMalId != null && variants.size < 12) {
                                 runCatching { queryJikanAnimePictures(resolvedMalId) }.getOrDefault(emptyList())
                             } else {
                                 emptyList()
@@ -409,7 +500,9 @@ class PosterSearchService {
     private fun searchAnime(query: String): List<PosterSearchResult> {
         val aniListItems = runCatching { queryAniList(query) }.getOrNull()
         if (!aniListItems.isNullOrEmpty()) return aniListItems
-        return queryJikanAnime(query)
+        val jikanItems = runCatching { queryJikanAnime(query) }.getOrNull()
+        if (!jikanItems.isNullOrEmpty()) return jikanItems
+        return queryKitsuAnimeSearch(query)
     }
 
     private fun queryAniList(query: String): List<PosterSearchResult> {
@@ -1136,7 +1229,10 @@ class PosterSearchService {
 
     private data class AniListMediaExtra(
         val malId: Int?,
-        val posterUrl: String?
+        val englishTitle: String?,
+        val romajiTitle: String?,
+        val posterUrl: String?,
+        val relationPosters: List<PosterVariant>
     )
 
     private fun queryAniListMediaById(id: Int): AniListMediaExtra? {
@@ -1144,9 +1240,27 @@ class PosterSearchService {
             query (${'$'}id: Int) {
               Media(id: ${'$'}id, type: ANIME) {
                 idMal
+                title {
+                  english
+                  romaji
+                }
                 coverImage {
                   extraLarge
                   large
+                }
+                relations {
+                  edges {
+                    relationType
+                    node {
+                      id
+                      type
+                      format
+                      coverImage {
+                        extraLarge
+                        large
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -1158,25 +1272,111 @@ class PosterSearchService {
         val responseText = httpPostJson("https://graphql.anilist.co", payload.toString())
         val media = JSONObject(responseText).optJSONObject("data")?.optJSONObject("Media") ?: return null
         val malId = media.optInt("idMal", 0).takeIf { it > 0 }
+        val titleObj = media.optJSONObject("title")
+        val englishTitle = titleObj?.optString("english")?.takeIf { it.isNotBlank() && it != "null" }
+        val romajiTitle = titleObj?.optString("romaji")?.takeIf { it.isNotBlank() && it != "null" }
         val cover = media.optJSONObject("coverImage")
         val poster = cover?.optString("extraLarge")?.takeIf { it.startsWith("https://") }
             ?: cover?.optString("large")?.takeIf { it.startsWith("https://") }
-        return AniListMediaExtra(malId = malId, posterUrl = poster)
+
+        val allowedRelTypes = setOf("SEQUEL", "PREQUEL", "PARENT", "SIDE_STORY", "SUMMARY", "ALTERNATIVE")
+        val relEdges = media.optJSONObject("relations")?.optJSONArray("edges")
+        val relationPosters = ArrayList<PosterVariant>(8)
+        if (relEdges != null) {
+            for (i in 0 until relEdges.length()) {
+                val edge = relEdges.optJSONObject(i) ?: continue
+                val relType = edge.optString("relationType")
+                if (relType !in allowedRelTypes) continue
+                val node = edge.optJSONObject("node") ?: continue
+                if (!node.optString("type").equals("ANIME", ignoreCase = true)) continue
+                val relCover = node.optJSONObject("coverImage") ?: continue
+                val relUrl = relCover.optString("extraLarge")
+                    .ifBlank { relCover.optString("large") }
+                if (!relUrl.startsWith("https://")) continue
+                val fmtLabel = when (node.optString("format").uppercase()) {
+                    "MOVIE" -> "Anime Movie"
+                    "OVA", "ONA", "SPECIAL" -> node.optString("format")
+                    else -> "Related Season"
+                }
+                relationPosters.add(
+                    PosterVariant(
+                        id = "anilist_rel_${node.optInt("id", i)}",
+                        label = fmtLabel,
+                        posterUrl = relUrl
+                    )
+                )
+                if (relationPosters.size >= 8) break
+            }
+        }
+        return AniListMediaExtra(
+            malId = malId,
+            englishTitle = englishTitle,
+            romajiTitle = romajiTitle,
+            posterUrl = poster,
+            relationPosters = relationPosters
+        )
+    }
+
+    private fun queryKitsuAnimeSearch(query: String): List<PosterSearchResult> {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val responseText = httpGet(
+            "https://kitsu.io/api/edge/anime?filter[text]=$encoded&page[limit]=16",
+            accept = "application/vnd.api+json"
+        )
+        val data = JSONObject(responseText).optJSONArray("data") ?: return emptyList()
+        val results = ArrayList<PosterSearchResult>(data.length())
+        for (i in 0 until data.length()) {
+            val item = data.optJSONObject(i) ?: continue
+            val attrs = item.optJSONObject("attributes") ?: continue
+            val posterObj = attrs.optJSONObject("posterImage") ?: continue
+            val posterUrl = posterObj.optString("original")
+                .ifBlank { posterObj.optString("large") }
+                .ifBlank { posterObj.optString("medium") }
+                .replace("http://", "https://")
+            if (!posterUrl.startsWith("https://")) continue
+            val titlesObj = attrs.optJSONObject("titles")
+            val title = titlesObj?.optString("en")?.takeIf { it.isNotBlank() }
+                ?: attrs.optString("canonicalTitle").takeIf { it.isNotBlank() }
+                ?: continue
+            val subtype = attrs.optString("subtype")
+            val typeLabel = if (subtype.equals("movie", ignoreCase = true)) "Anime Movie" else "Anime Series"
+            val yearStr = attrs.optString("startDate").takeIf { it.length >= 4 }?.substring(0, 4)
+            val subtitle = if (yearStr != null) "$typeLabel • $yearStr" else typeLabel
+            results.add(
+                PosterSearchResult(
+                    id = "kitsu_${item.optString("id", i.toString())}",
+                    title = title,
+                    subtitle = subtitle,
+                    posterUrl = posterUrl,
+                    category = MediaCategory.ANIME
+                )
+            )
+        }
+        return results
     }
 
     private fun queryKitsuAnimePosters(
         query: String,
-        targetNorm: String,
+        targetNorms: Set<String>,
         targetYear: Int?
     ): List<PosterVariant> {
         val encoded = URLEncoder.encode(query, "UTF-8")
-        val responseText = httpGet("https://kitsu.io/api/edge/anime?filter[text]=$encoded&page[limit]=8")
-        return parseKitsuPosters(responseText, targetNorm, targetYear)
+        val responseText = httpGet(
+            "https://kitsu.io/api/edge/anime?filter[text]=$encoded&page[limit]=10",
+            accept = "application/vnd.api+json"
+        )
+        return parseKitsuPosters(responseText, targetNorms, targetYear)
     }
 
     internal fun parseKitsuPosters(
         responseText: String,
         targetNorm: String,
+        targetYear: Int?
+    ): List<PosterVariant> = parseKitsuPosters(responseText, setOf(targetNorm), targetYear)
+
+    internal fun parseKitsuPosters(
+        responseText: String,
+        targetNorms: Set<String>,
         targetYear: Int?
     ): List<PosterVariant> {
         val data = JSONObject(responseText).optJSONArray("data") ?: return emptyList()
@@ -1185,12 +1385,22 @@ class PosterSearchService {
             val item = data.optJSONObject(i) ?: continue
             val attrs = item.optJSONObject("attributes") ?: continue
             val titlesObj = attrs.optJSONObject("titles")
-            val candidates = listOfNotNull(
-                attrs.optString("canonicalTitle").takeIf { it.isNotBlank() },
-                titlesObj?.optString("en")?.takeIf { it.isNotBlank() },
-                titlesObj?.optString("en_jp")?.takeIf { it.isNotBlank() }
-            )
-            if (candidates.none { titlesLooseMatch(normalizeTitle(it), targetNorm) }) continue
+            val candidates = buildList {
+                attrs.optString("canonicalTitle").takeIf { it.isNotBlank() }?.let(::add)
+                if (titlesObj != null) {
+                    val keys = titlesObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        titlesObj.optString(k).takeIf { it.isNotBlank() }?.let(::add)
+                    }
+                }
+            }
+            val titleMatched = candidates.any { cand ->
+                val cNorm = normalizeTitle(cand)
+                targetNorms.any { norm -> titlesLooseMatch(cNorm, norm) }
+            }
+            if (!titleMatched) continue
+
             val startYear = attrs.optString("startDate").takeIf { it.length >= 4 }?.substring(0, 4)?.toIntOrNull()
             if (!yearsClose(startYear, targetYear)) continue
 
@@ -1214,25 +1424,55 @@ class PosterSearchService {
 
     private fun queryShikimoriAnimePosters(
         query: String,
-        targetNorm: String
+        targetNorms: Set<String>
     ): List<PosterVariant> {
         val encoded = URLEncoder.encode(query, "UTF-8")
-        val responseText = httpGet("https://shikimori.one/api/animes?search=$encoded&limit=6")
-        return parseShikimoriPosters(responseText, targetNorm)
+        val responseText = httpGet("https://shikimori.one/api/animes?search=$encoded&limit=8")
+        return parseShikimoriPosters(responseText, targetNorms)
+    }
+
+    private fun queryShikimoriAnimeById(malId: Int): PosterVariant? {
+        val responseText = httpGet("https://shikimori.one/api/animes/$malId")
+        val obj = JSONObject(responseText)
+        val rawOriginal = obj.optJSONObject("image")?.optString("original").orEmpty()
+        if (rawOriginal.isBlank() || "missing_" in rawOriginal.lowercase()) return null
+        val fullUrl = when {
+            rawOriginal.startsWith("https://") -> rawOriginal
+            rawOriginal.startsWith("http://") -> rawOriginal.replace("http://", "https://")
+            rawOriginal.startsWith("/") -> "https://shikimori.one$rawOriginal"
+            else -> return null
+        }
+        return PosterVariant(
+            id = "shikimori_direct_$malId",
+            label = "Shikimori Art",
+            posterUrl = fullUrl
+        )
     }
 
     internal fun parseShikimoriPosters(
         responseText: String,
         targetNorm: String
+    ): List<PosterVariant> = parseShikimoriPosters(responseText, setOf(targetNorm))
+
+    internal fun parseShikimoriPosters(
+        responseText: String,
+        targetNorms: Set<String>
     ): List<PosterVariant> {
         val array = JSONArray(responseText)
         val list = ArrayList<PosterVariant>(array.length())
         for (i in 0 until array.length()) {
             val item = array.optJSONObject(i) ?: continue
-            val name = item.optString("name")
-            if (!titlesLooseMatch(normalizeTitle(name), targetNorm)) continue
+            val names = listOf(
+                item.optString("name"),
+                item.optString("english")
+            ).filter { it.isNotBlank() && it != "null" }
+            val matched = names.any { n ->
+                val norm = normalizeTitle(n)
+                targetNorms.any { target -> titlesLooseMatch(norm, target) }
+            }
+            if (!matched) continue
             val rawOriginal = item.optJSONObject("image")?.optString("original").orEmpty()
-            if (rawOriginal.isBlank()) continue
+            if (rawOriginal.isBlank() || "missing_" in rawOriginal.lowercase()) continue
             val fullUrl = when {
                 rawOriginal.startsWith("https://") -> rawOriginal
                 rawOriginal.startsWith("http://") -> rawOriginal.replace("http://", "https://")
@@ -1250,16 +1490,58 @@ class PosterSearchService {
         return list
     }
 
+    private suspend fun queryTvMazeAnimePosters(
+        queries: List<String>,
+        targetNorms: Set<String>,
+        targetYear: Int?
+    ): List<PosterVariant> = coroutineScope {
+        var matchedShowId: Int? = null
+        for (query in queries) {
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            val arr = runCatching {
+                JSONArray(httpGet("https://api.tvmaze.com/search/shows?q=$encoded"))
+            }.getOrNull() ?: continue
+
+            for (i in 0 until arr.length()) {
+                val show = arr.optJSONObject(i)?.optJSONObject("show") ?: continue
+                val showNorm = normalizeTitle(show.optString("name"))
+                if (targetNorms.none { titlesLooseMatch(showNorm, it) }) continue
+                val type = show.optString("type")
+                val language = show.optString("language")
+                val genres = show.optJSONArray("genres")?.let { gArr ->
+                    (0 until gArr.length()).map { idx -> gArr.optString(idx) }
+                }.orEmpty()
+                val looksAnime = type.equals("Animation", ignoreCase = true) ||
+                    genres.any { it.equals("Anime", ignoreCase = true) } ||
+                    language.equals("Japanese", ignoreCase = true)
+                if (!looksAnime) continue
+
+                val yearInt = show.optString("premiered").takeIf { it.length >= 4 }?.substring(0, 4)?.toIntOrNull()
+                if (!yearsClose(yearInt, targetYear)) continue
+
+                matchedShowId = show.optInt("id", 0).takeIf { it > 0 }
+                if (matchedShowId != null) break
+            }
+            if (matchedShowId != null) break
+        }
+        val showId = matchedShowId ?: return@coroutineScope emptyList()
+        val imagesDef = async { runCatching { queryTvMazePosterImages(showId) }.getOrDefault(emptyList()) }
+        val seasonsDef = async { runCatching { queryTvMazeSeasonPosters(showId) }.getOrDefault(emptyList()) }
+        imagesDef.await() + seasonsDef.await()
+    }
+
     private fun queryJustWatchPosterVariants(
         title: String,
         expectedYear: Int?,
         preferShow: Boolean,
-        preferMovie: Boolean
+        preferMovie: Boolean,
+        targetNormsOverride: Set<String>? = null
     ): List<PosterVariant> {
+        val norms = targetNormsOverride ?: setOf(normalizeTitle(title))
         val responseUs = queryJustWatchCountrySearch(title = title, country = "US")
         val usVariants = parseJustWatchPosterVariants(
             responseText = responseUs,
-            targetNorm = normalizeTitle(title),
+            targetNorms = norms,
             expectedYear = expectedYear,
             preferShow = preferShow,
             preferMovie = preferMovie
@@ -1271,7 +1553,7 @@ class PosterSearchService {
         }.getOrNull() ?: return usVariants
         val inVariants = parseJustWatchPosterVariants(
             responseText = responseIn,
-            targetNorm = normalizeTitle(title),
+            targetNorms = norms,
             expectedYear = expectedYear,
             preferShow = preferShow,
             preferMovie = preferMovie
@@ -1331,6 +1613,20 @@ class PosterSearchService {
         expectedYear: Int?,
         preferShow: Boolean,
         preferMovie: Boolean
+    ): List<PosterVariant> = parseJustWatchPosterVariants(
+        responseText = responseText,
+        targetNorms = setOf(targetNorm),
+        expectedYear = expectedYear,
+        preferShow = preferShow,
+        preferMovie = preferMovie
+    )
+
+    internal fun parseJustWatchPosterVariants(
+        responseText: String,
+        targetNorms: Set<String>,
+        expectedYear: Int?,
+        preferShow: Boolean,
+        preferMovie: Boolean
     ): List<PosterVariant> {
         val edges = JSONObject(responseText)
             .optJSONObject("data")
@@ -1345,7 +1641,12 @@ class PosterSearchService {
             val main = node.optJSONObject("main") ?: continue
             val nodeTitle = main.optString("title")
             val nodeNorm = normalizeTitle(nodeTitle)
-            if (!titlesLooseMatch(nodeNorm, targetNorm)) continue
+            val titleHit = targetNorms.any { target ->
+                titlesLooseMatch(nodeNorm, target) ||
+                    (minOf(nodeNorm.length, target.length) >= 8 &&
+                        (nodeNorm.contains(target) || target.contains(nodeNorm)))
+            }
+            if (!titleHit) continue
 
             val releaseYear = main.optInt("originalReleaseYear", 0).takeIf { it > 0 }
             if (!yearsClose(releaseYear, expectedYear)) continue
@@ -1355,7 +1656,7 @@ class PosterSearchService {
             if (preferMovie && objType == "SHOW") continue
 
             var score = 0
-            if (nodeNorm == targetNorm) score += 10
+            if (nodeNorm in targetNorms) score += 10
             if (expectedYear != null && releaseYear == expectedYear) score += 8
             if (preferShow && objType == "SHOW") score += 4
             if (preferMovie && objType == "MOVIE") score += 4
@@ -1422,9 +1723,10 @@ class PosterSearchService {
 
     private fun queryWikipediaPosterVariants(
         title: String,
-        expectedYear: Int?
+        expectedYear: Int?,
+        searchSuffix: String = "film"
     ): List<PosterVariant> {
-        val searchTerm = if (expectedYear != null) "$title $expectedYear film" else "$title film"
+        val searchTerm = if (expectedYear != null) "$title $expectedYear $searchSuffix" else "$title $searchSuffix"
         val encodedSearch = URLEncoder.encode(searchTerm, "UTF-8")
         val searchJson = httpGet(
             "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=$encodedSearch&srlimit=3&format=json&utf8=1",
@@ -2050,12 +2352,16 @@ class PosterSearchService {
         return value.lowercase().replace(Regex("[^a-z0-9]"), "")
     }
 
-    private fun httpGet(urlString: String, userAgent: String = USER_AGENT): String {
+    private fun httpGet(
+        urlString: String,
+        userAgent: String = USER_AGENT,
+        accept: String = "application/json"
+    ): String {
         val connection = (URL(urlString).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 10_000
             readTimeout = 12_000
-            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Accept", accept)
             setRequestProperty("Accept-Language", "en-US,en;q=0.9")
             setRequestProperty("User-Agent", userAgent)
         }

@@ -1154,16 +1154,58 @@ class ExampleRobolectricTest {
         assertEquals(1, kitsuVariants.size)
         assertEquals("https://media.kitsu.app/anime/poster_images/1555/original.jpg", kitsuVariants[0].posterUrl)
 
-        // Shikimori parser
+        // Shikimori parser skips missing placeholder and matches english field
         val shikimoriJson = """
             [
-              { "id": 20, "name": "Naruto", "image": { "original": "/system/animes/original/20.jpg" } }
+              { "id": 20, "name": "Naruto", "image": { "original": "/system/animes/original/20.jpg" } },
+              { "id": 52299, "name": "Ore dake Level Up na Ken", "english": "Solo Leveling", "image": { "original": "/system/animes/original/52299.jpg" } },
+              { "id": 59841, "name": "Ore dake Level Up na Ken: ReAwakening", "image": { "original": "/assets/globals/missing_original.jpg" } }
             ]
         """.trimIndent()
         val shikimoriVariants = service.parseShikimoriPosters(shikimoriJson, targetNorm = "naruto")
         assertEquals(1, shikimoriVariants.size)
         assertEquals("https://shikimori.one/system/animes/original/20.jpg", shikimoriVariants[0].posterUrl)
+
+        val soloVariants = service.parseShikimoriPosters(
+            responseText = shikimoriJson,
+            targetNorms = setOf("sololeveling", "oredakelevelupnaken")
+        )
+        assertEquals(1, soloVariants.size)
+        assertEquals("https://shikimori.one/system/animes/original/52299.jpg", soloVariants[0].posterUrl)
+
+        // JustWatch matches anime indexed under Romaji title via substring/multi-title targetNorms
+        val jwAnimeJson = """
+            {
+              "data": {
+                "popularTitles": {
+                  "edges": [
+                    {
+                      "node": {
+                        "id": "ts500",
+                        "objectType": "SHOW",
+                        "main": { "title": "Kimetsu no Yaiba", "originalReleaseYear": 2019, "posterUrl": "/poster/801/{profile}/kimetsu.{format}" },
+                        "us": { "posterUrl": "/poster/801/{profile}/kimetsu.{format}" },
+                        "jp": { "posterUrl": "/poster/802/{profile}/kimetsu-jp.{format}" },
+                        "seasons": [
+                          { "content": { "posterUrl": "/poster/803/{profile}/kimetsu-s1.{format}" } }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+        val jwAnimeVariants = service.parseJustWatchPosterVariants(
+            responseText = jwAnimeJson,
+            targetNorms = setOf("demonslayerkimetsunoyaiba"),
+            expectedYear = 2019,
+            preferShow = true,
+            preferMovie = false
+        )
+        assertEquals(3, jwAnimeVariants.size)
     }
 }
+
 
 

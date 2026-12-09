@@ -65,15 +65,15 @@ jobs:
         run: |
           set -euo pipefail
           KEYSTORE_PATH="./debug.keystore"
-          if [ ! -f "$KEYSTORE_PATH" ] && [ -s "./debug.keystore.base64" ]; then
-            tr -d '\r\n ' < "./debug.keystore.base64" | base64 --decode > "$KEYSTORE_PATH"
-            echo "Restored persistent debug keystore from debug.keystore.base64"
+          KEYTOOL_BIN="keytool"
+          if [ -n "${JAVA_HOME:-}" ] && [ -x "${JAVA_HOME}/bin/keytool" ]; then
+            KEYTOOL_BIN="${JAVA_HOME}/bin/keytool"
           fi
-          if [ ! -f "$KEYSTORE_PATH" ] || [ ! -s "$KEYSTORE_PATH" ]; then
-            KEYTOOL_BIN="keytool"
-            if [ -n "${JAVA_HOME:-}" ] && [ -x "${JAVA_HOME}/bin/keytool" ]; then
-              KEYTOOL_BIN="${JAVA_HOME}/bin/keytool"
-            fi
+          if [ -s "./debug.keystore.base64" ]; then
+            tr -d '\r\n ' < "./debug.keystore.base64" | base64 --decode > "$KEYSTORE_PATH"
+            "$KEYTOOL_BIN" -list -keystore "$KEYSTORE_PATH" -storepass android -alias androiddebugkey >/dev/null
+            echo "Restored and verified persistent debug keystore from debug.keystore.base64"
+          elif [ ! -f "$KEYSTORE_PATH" ] || [ ! -s "$KEYSTORE_PATH" ]; then
             "$KEYTOOL_BIN" -genkeypair -noprompt \
               -keystore "$KEYSTORE_PATH" \
               -storepass android \
@@ -92,7 +92,7 @@ jobs:
 
       - name: Build debug APK
         shell: bash
-        run: gradle :app:assembleDebug --stacktrace --no-daemon
+        run: gradle :app:assembleDebug --stacktrace --no-daemon --no-configuration-cache
 
       - name: Verify debug APK
         shell: bash
