@@ -60,12 +60,16 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Create temporary debug keystore
+      - name: Restore debug keystore
         shell: bash
         run: |
           set -euo pipefail
           KEYSTORE_PATH="./debug.keystore"
-          if [ ! -f "$KEYSTORE_PATH" ]; then
+          if [ ! -f "$KEYSTORE_PATH" ] && [ -s "./debug.keystore.base64" ]; then
+            tr -d '\r\n ' < "./debug.keystore.base64" | base64 --decode > "$KEYSTORE_PATH"
+            echo "Restored persistent debug keystore from debug.keystore.base64"
+          fi
+          if [ ! -f "$KEYSTORE_PATH" ] || [ ! -s "$KEYSTORE_PATH" ]; then
             KEYTOOL_BIN="keytool"
             if [ -n "${JAVA_HOME:-}" ] && [ -x "${JAVA_HOME}/bin/keytool" ]; then
               KEYTOOL_BIN="${JAVA_HOME}/bin/keytool"
@@ -79,9 +83,10 @@ jobs:
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000
+            echo "Generated fallback temporary debug keystore"
           fi
-          if [ ! -f "$KEYSTORE_PATH" ]; then
-            echo "::error::Temporary debug keystore could not be created at ${KEYSTORE_PATH}."
+          if [ ! -f "$KEYSTORE_PATH" ] || [ ! -s "$KEYSTORE_PATH" ]; then
+            echo "::error::Debug keystore could not be prepared at ${KEYSTORE_PATH}."
             exit 1
           fi
 
@@ -178,7 +183,7 @@ jobs:
           Notice:
           - This APK is intended for testing only.
           - This APK is not a Play Store production release.
-          - This APK is signed only with a temporary debug keystore.
+          - This APK is signed consistently using the repository debug keystore.
           EOF
           )
 
