@@ -61,11 +61,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -74,18 +77,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.example.BuildConfig
 import com.example.R
 import com.example.model.AppLanguage
 import com.example.model.AppThemeMode
 import com.example.model.PosterSettings
 import com.example.model.RotationSpeed
 import com.example.model.WatchingCardSize
+import com.example.ui.theme.CrispText
 import com.example.ui.theme.LocalSectionTheme
 import com.example.ui.theme.ObsidianBackground
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+internal const val CREATOR_INSTAGRAM_URL = "https://www.instagram.com/raghav15rg?evlk=MWpleDNmNW4zZ2w3Zw=="
 
 /**
  * Reusable Settings bottom sheet over a dark backdrop.
@@ -510,6 +516,14 @@ fun SettingsSheet(
                     onImportCards = onImportCards
                 )
 
+                HorizontalDivider(
+                    color = sectionTheme.secondaryText.copy(alpha = 0.2f),
+                    modifier = Modifier.padding(vertical = 14.dp)
+                )
+
+                // 8. About section with creator Raghav & Instagram link
+                AboutCreatorSection(isHinglish = isHinglish)
+
                 Spacer(modifier = Modifier.height(8.dp))
                 }
             }
@@ -699,6 +713,120 @@ private fun BackupRestoreSection(
                     text = stringResource(
                         if (isHinglish) R.string.action_import_cards_hi else R.string.action_import_cards
                     ),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = sectionTheme.onDeepContainer,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutCreatorSection(
+    isHinglish: Boolean
+) {
+    val sectionTheme = LocalSectionTheme.current
+    val context = LocalContext.current
+    val instagramBrush = remember {
+        Brush.linearGradient(
+            colors = listOf(
+                Color(0xFFF58529),
+                Color(0xFFDD2A7B),
+                Color(0xFF8134AF)
+            )
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(sectionTheme.surfaceElevated)
+            .padding(14.dp)
+            .testTag("settings_about_section"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(
+                    if (isHinglish) R.string.settings_about_title_hi else R.string.settings_about_title
+                ),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = sectionTheme.secondaryText
+            )
+            Text(
+                text = "v${BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.labelSmall,
+                color = sectionTheme.secondaryText
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_about_creator_name),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = sectionTheme.primaryText,
+                    modifier = Modifier.testTag("about_creator_name")
+                )
+                Text(
+                    text = stringResource(R.string.settings_about_creator_label),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = sectionTheme.secondaryText
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .height(48.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (sectionTheme.isLight) sectionTheme.deepContainer
+                        else sectionTheme.deepContainer.copy(alpha = 0.55f)
+                    )
+                    .border(1.dp, sectionTheme.accentTint.copy(alpha = 0.5f), CircleShape)
+                    .clickable {
+                        runCatching {
+                            val intent = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse(CREATOR_INSTAGRAM_URL)
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            context.startActivity(intent)
+                        }
+                    }
+                    .padding(start = 8.dp, end = 14.dp)
+                    .testTag("about_instagram_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(instagramBrush),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_instagram),
+                        contentDescription = stringResource(R.string.cd_instagram_follow),
+                        tint = CrispText,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.settings_about_instagram_follow),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     color = sectionTheme.onDeepContainer,
                     maxLines = 1

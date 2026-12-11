@@ -17,6 +17,7 @@ import com.example.model.MediaCategory
 import com.example.model.PosterCard
 import com.example.model.PosterSettings
 import com.example.model.RotationSpeed
+import com.example.model.UserProfile
 import com.example.model.WatchingCardSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -57,7 +58,8 @@ class PosterRepository(private val context: Context) {
         val watching: List<PosterCard>,
         val favoritesCenterIndex: Int,
         val watchingCenterIndex: Int,
-        val settings: PosterSettings
+        val settings: PosterSettings,
+        val userProfile: UserProfile = UserProfile()
     )
 
     fun loadState(): PersistedState {
@@ -106,6 +108,7 @@ class PosterRepository(private val context: Context) {
                 }
 
                 val activeCollection = categoryMap[activeCategory] ?: defaultCategoryCollection()
+                val userProfile = parseUserProfile(root.optJSONObject("userProfile"))
                 PersistedState(
                     activeCategory = activeCategory,
                     categories = categoryMap,
@@ -113,7 +116,8 @@ class PosterRepository(private val context: Context) {
                     watching = activeCollection.watching,
                     favoritesCenterIndex = activeCollection.favoritesCenterIndex,
                     watchingCenterIndex = activeCollection.watchingCenterIndex,
-                    settings = settings
+                    settings = settings,
+                    userProfile = userProfile
                 )
             }
         } catch (_: Exception) {
@@ -124,7 +128,8 @@ class PosterRepository(private val context: Context) {
     fun saveState(
         activeCategory: MediaCategory,
         categories: Map<MediaCategory, CategoryCollection>,
-        settings: PosterSettings
+        settings: PosterSettings,
+        userProfile: UserProfile = UserProfile()
     ) {
         try {
             val activeCollection = categories[activeCategory] ?: CategoryCollection()
@@ -142,6 +147,7 @@ class PosterRepository(private val context: Context) {
                 put("favoritesCenterIndex", activeCollection.favoritesCenterIndex)
                 put("watchingCenterIndex", activeCollection.watchingCenterIndex)
                 put("settings", serializeSettings(settings))
+                put("userProfile", serializeUserProfile(userProfile))
             }
             prefs.edit().putString(KEY_STATE, root.toString()).apply()
         } catch (_: Exception) {
@@ -161,6 +167,47 @@ class PosterRepository(private val context: Context) {
         } catch (_: Exception) {
             null
         } finally {
+            decoded?.recycle()
+        }
+    }
+
+    /**
+     * Decodes a gallery photo, center-crops it to an exact 1:1 square, scales it to 360x360,
+     * and saves it as a local JPEG for the user's profile avatar.
+     */
+    suspend fun saveSquareAvatarImage(uri: Uri): String? = withContext(Dispatchers.IO) {
+        var decoded: Bitmap? = null
+        var squared: Bitmap? = null
+        try {
+            decoded = decodeBitmapWithOrientation(uri) ?: return@withContext null
+            val srcW = decoded.width.coerceAtLeast(1)
+            val srcH = decoded.height.coerceAtLeast(1)
+            val side = minOf(srcW, srcH)
+            val cropLeft = (srcW - side) / 2
+            val cropTop = (srcH - side) / 2
+            val targetSize = minOf(side, AVATAR_SQUARE_SIZE)
+
+            squared = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888).also { bmp ->
+                val canvas = Canvas(bmp)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                canvas.drawBitmap(
+                    decoded,
+                    Rect(cropLeft, cropTop, cropLeft + side, cropTop + side),
+                    Rect(0, 0, targetSize, targetSize),
+                    paint
+                )
+            }
+
+            val outFile = File(postersDir, "avatar_${UUID.randomUUID()}.jpg")
+            FileOutputStream(outFile).use { stream ->
+                squared.compress(Bitmap.CompressFormat.JPEG, AVATAR_JPEG_QUALITY, stream)
+                stream.flush()
+            }
+            outFile.absolutePath
+        } catch (_: Exception) {
+            null
+        } finally {
+            squared?.recycle()
             decoded?.recycle()
         }
     }
@@ -305,10 +352,12 @@ class PosterRepository(private val context: Context) {
      * Deletes image files in internal storage that are no longer referenced by any category card.
      */
     suspend fun pruneUnusedImages(
-        categories: Map<MediaCategory, CategoryCollection>
+        categories: Map<MediaCategory, CategoryCollection>,
+        extraProtectedPaths: Set<String> = emptySet()
     ) = withContext(Dispatchers.IO) {
         try {
             val activePaths = buildSet {
+                addAll(extraProtectedPaths)
                 categories.values.forEach { collection ->
                     collection.favorites.forEach { card ->
                         card.frontPath?.let(::add)
@@ -714,11 +763,41 @@ class PosterRepository(private val context: Context) {
         }
     }
 
+    private fun parseUserProfile(obj: JSONObject?): UserProfile {
+        if (obj == null) return UserProfile()
+        val avatarPath = obj.optString("avatarPath").takeIf { it.isNotBlank() && File(it).exists() }
+        val bannerCardId = obj.optString("bannerCardId").takeIf { it.isNotBlank() }
+        val bannerImagePath = obj.optString("bannerImagePath").takeIf { it.isNotBlank() && File(it).exists() }
+        return UserProfile(
+            firstName = obj.optString("firstName", ""),
+            lastName = obj.optString("lastName", ""),
+            avatarPath = avatarPath,
+            bannerCardId = bannerCardId,
+            bannerImagePath = bannerImagePath,
+            isRegistered = obj.optBoolean("isRegistered", false),
+            hasPromptedRegister = obj.optBoolean("hasPromptedRegister", false)
+        )
+    }
+
+    private fun serializeUserProfile(profile: UserProfile): JSONObject {
+        return JSONObject().apply {
+            put("firstName", profile.firstName)
+            put("lastName", profile.lastName)
+            put("avatarPath", profile.avatarPath ?: "")
+            put("bannerCardId", profile.bannerCardId ?: "")
+            put("bannerImagePath", profile.bannerImagePath ?: "")
+            put("isRegistered", profile.isRegistered)
+            put("hasPromptedRegister", profile.hasPromptedRegister)
+        }
+    }
+
     companion object {
         private const val PREFS_NAME = "poster_box_storage"
         private const val KEY_STATE = "poster_box_state_v1"
         private const val MAX_IMAGE_HEIGHT = 600
+        private const val AVATAR_SQUARE_SIZE = 360
         private const val JPEG_QUALITY = 82
+        private const val AVATAR_JPEG_QUALITY = 88
         private const val BACKUP_FORMAT = "my_exp_backup"
         private const val BACKUP_SCHEMA_VERSION = 1
         private const val BACKUP_MANIFEST_NAME = "manifest.json"

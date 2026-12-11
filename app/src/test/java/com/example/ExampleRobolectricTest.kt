@@ -1284,4 +1284,76 @@ class ExampleRobolectricTest {
         vm.onSearchQueryChange("")
         assertEquals(com.example.model.SearchResultsState.Idle, vm.uiState.value.searchResultsState)
     }
+
+    @Test
+    fun `first launch prompts registration, persists profile, and skips prompt on reload`() {
+        val vm1 = createViewModel()
+        assertTrue(vm1.uiState.value.isRegisterDialogOpen)
+        assertFalse(vm1.uiState.value.userProfile.isRegistered)
+
+        // Blank names are ignored
+        vm1.completeRegistration("   ", "Sharma")
+        assertTrue(vm1.uiState.value.isRegisterDialogOpen)
+        assertFalse(vm1.uiState.value.userProfile.isRegistered)
+
+        // Valid first + last name completes registration
+        vm1.completeRegistration("Raghav", "Garg")
+        val state1 = vm1.uiState.value
+        assertFalse(state1.isRegisterDialogOpen)
+        assertTrue(state1.userProfile.isRegistered)
+        assertEquals("Raghav Garg", state1.userProfile.fullName)
+        assertEquals("RG", state1.userProfile.initials)
+
+        // Reloading ViewModel keeps registered profile and does not re-open registration
+        viewModelStore.clear()
+        viewModelStore = ViewModelStore()
+        val vm2 = createViewModel()
+        assertFalse(vm2.uiState.value.isRegisterDialogOpen)
+        assertTrue(vm2.uiState.value.userProfile.isRegistered)
+        assertEquals("Raghav Garg", vm2.uiState.value.userProfile.fullName)
+
+        // Re-opening manually allows editing and closing cleanly
+        vm2.openRegisterDialog()
+        assertTrue(vm2.uiState.value.isRegisterDialogOpen)
+        vm2.dismissRegisterDialog()
+        assertFalse(vm2.uiState.value.isRegisterDialogOpen)
+    }
+
+    @Test
+    fun `square avatar crop produces 1x1 JPEG and survives image pruning`() = kotlinx.coroutines.test.runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = com.example.data.PosterRepository(context)
+
+        // Create a non-square 400x200 source JPEG in cache
+        val rawFile = java.io.File(context.cacheDir, "rect_avatar.jpg")
+        val bmp = android.graphics.Bitmap.createBitmap(400, 200, android.graphics.Bitmap.Config.ARGB_8888)
+        java.io.FileOutputStream(rawFile).use { stream ->
+            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, stream)
+        }
+        bmp.recycle()
+
+        val savedPath = repo.saveSquareAvatarImage(android.net.Uri.fromFile(rawFile))
+        assertTrue(savedPath != null && java.io.File(savedPath).exists())
+
+        val decoded = android.graphics.BitmapFactory.decodeFile(savedPath)
+        assertEquals(decoded.width, decoded.height)
+        assertEquals(200, decoded.width)
+        decoded.recycle()
+
+        // Orphan file is pruned while protected avatar file remains
+        val orphan = java.io.File(java.io.File(context.filesDir, "posters").apply { mkdirs() }, "orphan_temp.jpg")
+            .apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        repo.pruneUnusedImages(
+            categories = emptyMap(),
+            extraProtectedPaths = setOf(savedPath!!)
+        )
+        assertTrue(java.io.File(savedPath).exists())
+        assertFalse(orphan.exists())
+
+        // Verify About creator Instagram URL matches user request
+        assertEquals(
+            "https://www.instagram.com/raghav15rg?evlk=MWpleDNmNW4zZ2w3Zw==",
+            com.example.ui.components.CREATOR_INSTAGRAM_URL
+        )
+    }
 }

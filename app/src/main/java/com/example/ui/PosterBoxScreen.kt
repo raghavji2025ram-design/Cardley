@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Activity
+import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -50,6 +51,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
@@ -77,6 +79,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
@@ -98,6 +101,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -107,9 +112,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.model.AppLanguage
 import com.example.model.MediaCategory
+import com.example.model.UserProfile
 import com.example.ui.components.Carousel
 import com.example.ui.components.CarouselStyle
 import com.example.ui.components.PosterSearchSheet
+import com.example.ui.components.ProfileCardModal
+import com.example.ui.components.RegisterProfileModal
 import com.example.ui.components.SettingsSheet
 import com.example.ui.components.SwipeToFavorite
 import com.example.ui.theme.CrispText
@@ -118,6 +126,7 @@ import com.example.ui.theme.ObsidianBackground
 import com.example.ui.theme.PosterBoxTheme
 import com.example.ui.theme.SilkLime
 import com.example.ui.theme.SilkPurple
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -173,9 +182,23 @@ fun PosterBoxScreen(
         }
     }
 
+    val avatarPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.pickRegisterAvatarPhoto(uri)
+        }
+    }
+
     var lastHeaderPointerDownId by remember { mutableStateOf<PointerId?>(null) }
 
-    BackHandler(enabled = uiState.isCategoryMenuOpen && !uiState.isSettingsOpen && !uiState.isSearchOpen) {
+    BackHandler(
+        enabled = uiState.isCategoryMenuOpen &&
+            !uiState.isSettingsOpen &&
+            !uiState.isSearchOpen &&
+            !uiState.isRegisterDialogOpen &&
+            !uiState.isProfileCardOpen
+    ) {
         viewModel.closeCategoryMenu()
     }
 
@@ -239,10 +262,12 @@ fun PosterBoxScreen(
                 PosterBoxHeader(
                     activeCategory = uiState.activeCategory,
                     isMenuOpen = uiState.isCategoryMenuOpen,
+                    userProfile = uiState.userProfile,
                     reducedMotion = reducedMotion,
                     onHeaderPointerDown = { pointerId -> lastHeaderPointerDownId = pointerId },
                     onToggleMenu = viewModel::toggleCategoryMenu,
-                    onSelectCategory = viewModel::selectCategory
+                    onSelectCategory = viewModel::selectCategory,
+                    onOpenProfile = viewModel::openProfileOrRegister
                 )
             }
 
@@ -572,6 +597,58 @@ fun PosterBoxScreen(
                 )
             }
         )
+
+        // Registered user Profile Card with Favorites banner & Swipe to Save & Share
+        val shareChooserTitle = stringResource(R.string.share_profile_card_chooser)
+        ProfileCardModal(
+            isOpen = uiState.isProfileCardOpen,
+            userProfile = uiState.userProfile,
+            totalCardsCount = uiState.totalSavedCardsCount,
+            favoriteBannerOptions = uiState.favoriteBannerOptions,
+            isSavingCard = uiState.isSavingProfileCard,
+            isHinglish = isHinglish,
+            reducedMotion = reducedMotion,
+            onSelectBanner = viewModel::selectProfileBanner,
+            onClearBanner = viewModel::clearProfileBanner,
+            onEditProfile = viewModel::editProfileFromCard,
+            onSwipeSaveAndShare = {
+                viewModel.saveAndShareProfileCard(
+                    isLightTheme = sectionTheme.isLight,
+                    accentColorInt = sectionTheme.accentTint.toArgb()
+                ) { shareUri ->
+                    runCatching {
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "image/png"
+                            putExtra(Intent.EXTRA_STREAM, shareUri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        val chooser = Intent.createChooser(shareIntent, shareChooserTitle).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(chooser)
+                    }
+                }
+            },
+            onDismiss = viewModel::closeProfileCard
+        )
+
+        // First-launch / editable profile registration modal
+        RegisterProfileModal(
+            isOpen = uiState.isRegisterDialogOpen,
+            userProfile = uiState.userProfile,
+            pendingAvatarPath = uiState.pendingRegisterAvatarPath,
+            isProcessingAvatar = uiState.isProcessingRegisterAvatar,
+            isHinglish = isHinglish,
+            reducedMotion = reducedMotion,
+            onPickSquarePhoto = {
+                avatarPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onClearPendingPhoto = viewModel::clearPendingRegisterAvatar,
+            onSubmit = viewModel::completeRegistration,
+            onDismiss = viewModel::dismissRegisterDialog
+        )
     }
     }
 }
@@ -580,10 +657,12 @@ fun PosterBoxScreen(
 private fun PosterBoxHeader(
     activeCategory: MediaCategory,
     isMenuOpen: Boolean,
+    userProfile: UserProfile,
     reducedMotion: Boolean,
     onHeaderPointerDown: (PointerId) -> Unit,
     onToggleMenu: () -> Unit,
-    onSelectCategory: (MediaCategory) -> Unit
+    onSelectCategory: (MediaCategory) -> Unit,
+    onOpenProfile: () -> Unit
 ) {
     val menuToggleCd = stringResource(R.string.cd_toggle_category_menu)
     val myExpInteractionSource = remember { MutableInteractionSource() }
@@ -720,6 +799,88 @@ private fun PosterBoxHeader(
                         onClick = { onSelectCategory(MediaCategory.ANIMATED) }
                     )
                 }
+            }
+
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !isMenuOpen,
+                enter = if (reducedMotion) fadeIn(snap()) else fadeIn(tween(160)),
+                exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(120)),
+                modifier = Modifier.align(Alignment.CenterEnd)
+            ) {
+                TopRightProfileLogo(
+                    userProfile = userProfile,
+                    onClick = onOpenProfile
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopRightProfileLogo(
+    userProfile: UserProfile,
+    onClick: () -> Unit
+) {
+    val sectionTheme = LocalSectionTheme.current
+    val context = LocalContext.current
+    val profileCd = stringResource(R.string.cd_open_profile)
+    val avatarFile = userProfile.avatarPath?.let(::File)?.takeIf { it.exists() }
+    val ringBrush = remember(sectionTheme) {
+        Brush.linearGradient(
+            colors = listOf(
+                sectionTheme.cardOutlineSecondary,
+                sectionTheme.cardOutline
+            )
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(bounded = false, radius = 24.dp),
+                onClick = onClick
+            )
+            .semantics { contentDescription = profileCd }
+            .testTag("top_right_profile_button"),
+        contentAlignment = Alignment.CenterEnd
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(sectionTheme.panelBg)
+                .border(1.6.dp, ringBrush, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (avatarFile != null) {
+                val request = remember(avatarFile.absolutePath, context) {
+                    ImageRequest.Builder(context)
+                        .data(avatarFile)
+                        .crossfade(false)
+                        .build()
+                }
+                AsyncImage(
+                    model = request,
+                    contentDescription = stringResource(R.string.cd_user_profile_avatar),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else if (userProfile.isRegistered) {
+                Text(
+                    text = userProfile.initials,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = sectionTheme.accentTint,
+                    maxLines = 1
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Person,
+                    contentDescription = profileCd,
+                    tint = sectionTheme.accentTint,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }

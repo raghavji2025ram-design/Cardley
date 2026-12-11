@@ -138,4 +138,80 @@
     <string name="variants_single_note_hi">Is title ka abhi 1 hi official poster mila</string>
     <string name="cd_open_variants">View more poster variants</string>
     <string name="cd_close_variants">Close poster variants</string>
+
+    <!-- User Registration & Top-Right Profile Logo -->
+    <string name="cd_open_profile">Open profile or register</string>
+    <string name="cd_user_profile_avatar">User profile logo</string>
+    <string name="cd_close_register">Close registration</string>
+    <string name="register_title">Create Your Profile</string>
+    <string name="register_title_hi">Apna Profile Banao</string>
+    <string name="register_edit_title">Edit Profile</string>
+    <string name="register_edit_title_hi">Profile Update Karo</string>
+    <string name="register_subtitle">Add your name and a 1:1 square photo for your MY EXP logo.</string>
+    <string name="register_subtitle_hi">Apna naam aur 1:1 square photo daalo jo home par top-right me dikhega.</string>
+    <string name="register_photo_badge">1:1 Photo</string>
+    <string name="register_photo_pick">Upload 1:1 Photo</string>
+    <string name="register_photo_pick_hi">1:1 Photo Upload Karo</string>
+    <string name="register_photo_change">Change 1:1 Photo</string>
+    <string name="register_photo_change_hi">Photo Badlo</string>
+    <string name="register_first_name_label">First Name</string>
+    <string name="register_first_name_hint">Enter first name</string>
+    <string name="register_first_name_hint_hi">First name likho</string>
+    <string name="register_last_name_label">Last Name</string>
+    <string name="register_last_name_hint">Enter last name</string>
+    <string name="register_last_name_hint_hi">Last name likho</string>
+    <string name="register_name_error">Please enter both first name and last name.</string>
+    <string name="register_name_error_hi">First name aur last name dono bharo.</string>
+    <string name="register_submit">Register</string>
+    <string name="register_submit_hi">Register Karo</string>
+    <string name="register_save">Save Profile</string>
+    <string name="register_save_hi">Save Karo</string>
+    <string name="register_skip">Skip</string>
+    <string name="register_skip_hi">Skip</string>
+    <string name="register_close_top">Close</string>
+    <string name="register_close_top_hi">Band karo</string>
+    <string name="swipe_register_prompt">Swipe to Register</string>
+    <string name="swipe_register_prompt_hi">Swipe to Register</string>
+    <string name="swipe_register_done">Registered!</string>
+    <string name="swipe_register_done_hi">Register Ho Gaya!</string>
+    <string name="swipe_save_profile_prompt">Swipe to Save</string>
+    <string name="swipe_save_profile_prompt_hi">Swipe to Save</string>
+    <string name="swipe_save_profile_done">Saved!</string>
+    <string name="swipe_save_profile_done_hi">Save Ho Gaya!</string>
+    <string name="toast_profile_saved">Profile saved</string>
+    <string name="toast_profile_saved_hi">Profile save ho gaya</string>
+
+    <!-- Profile Card Modal & Favorites Banner Picker -->
+    <string name="cd_close_profile_card">Close profile card</string>
+    <string name="cd_edit_profile">Edit profile</string>
+    <string name="profile_banner_add">Add Favorite Banner</string>
+    <string name="profile_banner_add_hi">Favorite Banner Lagao</string>
+    <string name="profile_banner_change">Change Banner</string>
+    <string name="profile_banner_change_hi">Banner Badlo</string>
+    <string name="profile_banner_clear">Remove</string>
+    <string name="profile_banner_clear_hi">Hatao</string>
+    <string name="profile_banner_picker_title">Select Favorite Banner</string>
+    <string name="profile_banner_picker_title_hi">Favorite Card Chuno</string>
+    <string name="profile_banner_picker_empty">No Favorite cards yet. Swipe any card into Favorites first to use it as your banner.</string>
+    <string name="profile_banner_picker_empty_hi">Abhi koi Favorite card nahi hai. Pehle kisi card ko swipe karke Favorites me add karo.</string>
+    <string name="profile_cards_single">1 Card</string>
+    <string name="profile_cards_plural">%1$d Cards</string>
+    <string name="swipe_save_share_prompt">SWIPE TO SAVE &amp; SHARE</string>
+    <string name="swipe_save_share_prompt_hi">SWIPE TO SAVE &amp; SHARE</string>
+    <string name="swipe_save_share_done">SAVED &amp; SHARING!</string>
+    <string name="swipe_save_share_done_hi">SAVE HO GAYA!</string>
+    <string name="share_profile_card_chooser">Share MY EXP Profile Card</string>
+    <string name="toast_profile_card_saved">Profile card saved &amp; ready to share</string>
+    <string name="toast_profile_card_saved_hi">Profile card save ho gaya</string>
+    <string name="toast_profile_card_save_failed">Could not save profile card</string>
+    <string name="toast_profile_card_save_failed_hi">Profile card save nahi ho paya</string>
+
+    <!-- Settings About Section -->
+    <string name="settings_about_title">About</string>
+    <string name="settings_about_title_hi">About App</string>
+    <string name="settings_about_creator_label">Created by Raghav</string>
+    <string name="settings_about_creator_name">Raghav</string>
+    <string name="settings_about_instagram_follow">Follow on Instagram</string>
+    <string name="settings_about_instagram_handle">\@raghav15rg</string>
+    <string name="cd_instagram_follow">Follow Raghav on Instagram</string>
 </resources>

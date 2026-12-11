@@ -9,6 +9,7 @@ import com.example.R
 import com.example.audio.CardSoundPlayer
 import com.example.data.PosterRepository
 import com.example.data.PosterSearchService
+import com.example.data.ProfileCardExporter
 import com.example.model.AppLanguage
 import com.example.model.AppThemeMode
 import com.example.model.CategoryCollection
@@ -21,6 +22,7 @@ import com.example.model.PosterVariant
 import com.example.model.RotationSpeed
 import com.example.model.SearchResultsState
 import com.example.model.ToastData
+import com.example.model.UserProfile
 import com.example.model.WatchingCardSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -52,6 +54,8 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         val loaded = repository.loadState()
+        val shouldPromptFirstRegister = !loaded.userProfile.isRegistered &&
+            !loaded.userProfile.hasPromptedRegister
         _uiState.value = PosterBoxUiState(
             activeCategory = loaded.activeCategory,
             categories = loaded.categories,
@@ -59,7 +63,10 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
             watching = loaded.watching,
             favoritesCenterIndex = loaded.favoritesCenterIndex,
             watchingCenterIndex = loaded.watchingCenterIndex,
-            settings = loaded.settings
+            settings = loaded.settings,
+            userProfile = loaded.userProfile,
+            isRegisterDialogOpen = shouldPromptFirstRegister,
+            pendingRegisterAvatarPath = loaded.userProfile.avatarPath
         )
         pruneUnusedFiles()
         startAutoRotateLoop()
@@ -75,6 +82,8 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                     !latest.isFavoritesUserTouching &&
                     !latest.isSettingsOpen &&
                     !latest.isSearchOpen &&
+                    !latest.isRegisterDialogOpen &&
+                    !latest.isProfileCardOpen &&
                     !latest.isFavoritesCenterFlipped &&
                     latest.favorites.size > 1
                 if (shouldRotate) {
@@ -413,6 +422,189 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
 
     fun closeSettings() {
         _uiState.update { it.copy(isSettingsOpen = false) }
+    }
+
+    fun openProfileOrRegister() {
+        val profile = _uiState.value.userProfile
+        if (profile.isRegistered) {
+            _uiState.update {
+                it.copy(
+                    isProfileCardOpen = true,
+                    isCategoryMenuOpen = false
+                )
+            }
+        } else {
+            openRegisterDialog()
+        }
+    }
+
+    fun closeProfileCard() {
+        _uiState.update { it.copy(isProfileCardOpen = false) }
+    }
+
+    fun editProfileFromCard() {
+        _uiState.update { state ->
+            state.copy(
+                isProfileCardOpen = false,
+                isRegisterDialogOpen = true,
+                isCategoryMenuOpen = false,
+                pendingRegisterAvatarPath = state.userProfile.avatarPath,
+                isProcessingRegisterAvatar = false
+            )
+        }
+    }
+
+    fun selectProfileBanner(cardId: String, imagePath: String) {
+        _uiState.update { state ->
+            state.copy(
+                userProfile = state.userProfile.copy(
+                    bannerCardId = cardId,
+                    bannerImagePath = imagePath
+                )
+            )
+        }
+        playCardScrollIfEnabled()
+        persistCurrentState()
+    }
+
+    fun clearProfileBanner() {
+        _uiState.update { state ->
+            state.copy(
+                userProfile = state.userProfile.copy(
+                    bannerCardId = null,
+                    bannerImagePath = null
+                )
+            )
+        }
+        persistCurrentState()
+        pruneUnusedFiles()
+    }
+
+    fun saveAndShareProfileCard(
+        isLightTheme: Boolean,
+        accentColorInt: Int,
+        onShareUriReady: (Uri) -> Unit
+    ) {
+        val snapshot = _uiState.value
+        if (snapshot.isSavingProfileCard) return
+
+        val resolvedBannerPath = snapshot.userProfile.bannerCardId?.let { id ->
+            snapshot.favoriteBannerOptions.firstOrNull { it.card.id == id }?.imagePath
+        } ?: snapshot.userProfile.bannerImagePath
+
+        _uiState.update { it.copy(isSavingProfileCard = true) }
+        persistCurrentState()
+
+        viewModelScope.launch {
+            val result = ProfileCardExporter.saveAndPrepareShare(
+                context = getApplication<Application>().applicationContext,
+                profile = snapshot.userProfile,
+                bannerPath = resolvedBannerPath,
+                totalCards = snapshot.totalSavedCardsCount,
+                isLightTheme = isLightTheme,
+                accentColorInt = accentColorInt
+            )
+            _uiState.update { it.copy(isSavingProfileCard = false) }
+            if (result != null) {
+                playSwipeToFavoriteIfEnabled()
+                showToast(
+                    getLocalizedString(
+                        R.string.toast_profile_card_saved,
+                        R.string.toast_profile_card_saved_hi
+                    )
+                )
+                onShareUriReady(result.shareUri)
+            } else {
+                showToast(
+                    getLocalizedString(
+                        R.string.toast_profile_card_save_failed,
+                        R.string.toast_profile_card_save_failed_hi
+                    )
+                )
+            }
+        }
+    }
+
+    fun openRegisterDialog() {
+        _uiState.update { state ->
+            state.copy(
+                isRegisterDialogOpen = true,
+                isProfileCardOpen = false,
+                isCategoryMenuOpen = false,
+                pendingRegisterAvatarPath = state.userProfile.avatarPath,
+                isProcessingRegisterAvatar = false
+            )
+        }
+    }
+
+    fun dismissRegisterDialog() {
+        var didUpdatePromptFlag = false
+        _uiState.update { state ->
+            val updatedProfile = if (!state.userProfile.hasPromptedRegister) {
+                didUpdatePromptFlag = true
+                state.userProfile.copy(hasPromptedRegister = true)
+            } else {
+                state.userProfile
+            }
+            state.copy(
+                userProfile = updatedProfile,
+                isRegisterDialogOpen = false,
+                pendingRegisterAvatarPath = updatedProfile.avatarPath,
+                isProcessingRegisterAvatar = false
+            )
+        }
+        if (didUpdatePromptFlag) {
+            persistCurrentState()
+        }
+        pruneUnusedFiles()
+    }
+
+    fun pickRegisterAvatarPhoto(uri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isProcessingRegisterAvatar = true) }
+            val savedPath = repository.saveSquareAvatarImage(uri)
+            _uiState.update { state ->
+                state.copy(
+                    pendingRegisterAvatarPath = savedPath ?: state.pendingRegisterAvatarPath,
+                    isProcessingRegisterAvatar = false
+                )
+            }
+            if (savedPath != null) {
+                playCardScrollIfEnabled()
+            }
+        }
+    }
+
+    fun clearPendingRegisterAvatar() {
+        _uiState.update { it.copy(pendingRegisterAvatarPath = null) }
+    }
+
+    fun completeRegistration(firstName: String, lastName: String) {
+        val cleanFirst = firstName.trim()
+        val cleanLast = lastName.trim()
+        if (cleanFirst.isEmpty() || cleanLast.isEmpty()) return
+
+        _uiState.update { state ->
+            val newProfile = UserProfile(
+                firstName = cleanFirst,
+                lastName = cleanLast,
+                avatarPath = state.pendingRegisterAvatarPath,
+                bannerCardId = state.userProfile.bannerCardId,
+                bannerImagePath = state.userProfile.bannerImagePath,
+                isRegistered = true,
+                hasPromptedRegister = true
+            )
+            state.copy(
+                userProfile = newProfile,
+                isRegisterDialogOpen = false,
+                pendingRegisterAvatarPath = newProfile.avatarPath,
+                isProcessingRegisterAvatar = false
+            )
+        }
+        playSwipeToFavoriteIfEnabled()
+        showToast(getLocalizedString(R.string.toast_profile_saved, R.string.toast_profile_saved_hi))
+        persistCurrentState()
+        pruneUnusedFiles()
     }
 
     fun openSearch() {
@@ -948,7 +1140,8 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
                 repository.saveState(
                     activeCategory = state.activeCategory,
                     categories = syncedCategories,
-                    settings = state.settings
+                    settings = state.settings,
+                    userProfile = state.userProfile
                 )
             }
         }
@@ -961,14 +1154,24 @@ class PosterViewModel(application: Application) : AndroidViewModel(application) 
         repository.saveState(
             activeCategory = state.activeCategory,
             categories = syncedCategories,
-            settings = state.settings
+            settings = state.settings,
+            userProfile = state.userProfile
         )
     }
 
     private fun pruneUnusedFiles() {
-        val syncedCategories = buildSyncedCategories(_uiState.value)
+        val state = _uiState.value
+        val syncedCategories = buildSyncedCategories(state)
+        val protectedPaths = listOfNotNull(
+            state.userProfile.avatarPath,
+            state.userProfile.bannerImagePath,
+            state.pendingRegisterAvatarPath
+        ).toSet()
         viewModelScope.launch(Dispatchers.IO) {
-            repository.pruneUnusedImages(syncedCategories)
+            repository.pruneUnusedImages(
+                categories = syncedCategories,
+                extraProtectedPaths = protectedPaths
+            )
         }
     }
 
