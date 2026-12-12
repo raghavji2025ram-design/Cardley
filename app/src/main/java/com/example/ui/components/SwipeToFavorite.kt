@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -80,7 +81,7 @@ fun SwipeToFavorite(
     val pillHeight = (cardWidth * 0.24f).coerceIn(34.dp, 42.dp)
     val knobPadding = 3.dp
     val knobSize = pillHeight - (knobPadding * 2)
-    val labelFontSize = (cardWidth.value * 0.068f).coerceIn(9.5f, 12.5f).sp
+    val labelFontSize = (cardWidth.value * 0.056f).coerceIn(8.5f, 11.2f).sp
 
     var isCompleted by remember(cardId) { mutableStateOf(false) }
     var isActivelyDragging by remember(cardId) { mutableStateOf(false) }
@@ -238,13 +239,15 @@ fun SwipeToFavorite(
                     fontWeight = FontWeight.Bold
                 ),
                 color = if (isCompleted) sectionTheme.onAccentFill else CrispText.copy(alpha = 0.92f),
+                textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
+                    .fillMaxWidth()
                     .align(Alignment.Center)
                     .padding(
-                        start = if (isCompleted) 10.dp else knobSize + 8.dp,
-                        end = if (isCompleted) knobSize + 8.dp else 10.dp
+                        start = if (isCompleted) 10.dp else knobSize + 6.dp,
+                        end = if (isCompleted) knobSize + 6.dp else 8.dp
                     )
             )
 

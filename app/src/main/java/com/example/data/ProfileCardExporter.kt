@@ -6,12 +6,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
@@ -21,11 +19,16 @@ import android.text.TextPaint
 import android.text.TextUtils
 import androidx.core.content.FileProvider
 import com.example.BuildConfig
+import com.example.R
 import com.example.model.UserProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
 
 /**
  * Renders the user's MY EXP Profile Card as a clean PNG image, saves a copy to device
@@ -50,6 +53,7 @@ object ProfileCardExporter {
         var cardBitmap: Bitmap? = null
         try {
             cardBitmap = renderProfileCardBitmap(
+                context = context,
                 profile = profile,
                 bannerPath = bannerPath,
                 totalCards = totalCards,
@@ -123,6 +127,7 @@ object ProfileCardExporter {
     }
 
     private fun renderProfileCardBitmap(
+        context: Context,
         profile: UserProfile,
         bannerPath: String?,
         totalCards: Int,
@@ -180,22 +185,17 @@ object ProfileCardExporter {
             drawCenterCropBitmap(canvas, bannerBmp, bannerRect)
             bannerBmp.recycle()
         } else {
-            val gradPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = LinearGradient(
-                    bannerRect.left,
-                    bannerRect.top,
-                    bannerRect.right,
-                    bannerRect.bottom,
-                    intArrayOf(
-                        Color.parseColor("#0F6B4E"),
-                        accentColorInt,
-                        Color.parseColor("#1B3B36")
-                    ),
-                    null,
-                    Shader.TileMode.CLAMP
-                )
+            val defaultGifBmp = runCatching {
+                context.resources.openRawResource(R.raw.default_profile_banner).use { stream ->
+                    BitmapFactory.decodeStream(stream)
+                }
+            }.getOrNull()
+            if (defaultGifBmp != null) {
+                drawCenterCropBitmap(canvas, defaultGifBmp, bannerRect)
+                defaultGifBmp.recycle()
+            } else {
+                drawDefaultWarpBanner(canvas, bannerRect)
             }
-            canvas.drawRect(bannerRect, gradPaint)
         }
         canvas.restore()
 
@@ -331,5 +331,44 @@ object ProfileCardExporter {
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         canvas.drawBitmap(src, Rect(left, top, right, bottom), dest, paint)
+    }
+
+    private fun drawDefaultWarpBanner(canvas: Canvas, bannerRect: RectF) {
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#06070A")
+        }
+        canvas.drawRect(bannerRect, bgPaint)
+
+        val cx = bannerRect.centerX()
+        val cy = bannerRect.top + bannerRect.height() * 0.48f
+        val maxRadius = hypot(bannerRect.width() * 0.5f, bannerRect.height() * 0.52f) * 1.08f
+        val rayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            strokeCap = Paint.Cap.ROUND
+        }
+
+        for (idx in 0 until 150) {
+            val h1 = ((idx * 2654435761L) ushr 16) and 0xFFFF
+            val h2 = (((idx + 37) * 2246822519L) ushr 16) and 0xFFFF
+            val angle = (h1 / 65535f) * 2f * PI.toFloat()
+            val t = (h2 / 65535f)
+            val depth = t * t
+            val innerR = maxRadius * (0.04f + depth * 0.84f)
+            val streakLen = maxRadius * (0.045f + depth * 0.16f)
+            val outerR = (innerR + streakLen).coerceAtMost(maxRadius)
+            val cosA = cos(angle)
+            val sinA = sin(angle)
+            val alpha = ((0.35f + ((h1 % 100) / 100f) * 0.58f) * (0.30f + 0.70f * t) * 255f)
+                .toInt()
+                .coerceIn(24, 240)
+            rayPaint.color = Color.argb(alpha, 246, 248, 252)
+            rayPaint.strokeWidth = (2.4f + (h2 % 100) / 100f * 2.8f) * (0.65f + 0.55f * t)
+            canvas.drawLine(
+                cx + cosA * innerR,
+                cy + sinA * innerR,
+                cx + cosA * outerR,
+                cy + sinA * outerR,
+                rayPaint
+            )
+        }
     }
 }

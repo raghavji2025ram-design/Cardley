@@ -1,5 +1,11 @@
 package com.example.ui.components
 
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
+import android.os.Build
+import android.widget.ImageView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -12,6 +18,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,10 +62,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -68,11 +78,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -84,6 +96,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -97,8 +110,10 @@ import com.example.ui.theme.LocalSectionTheme
 import com.example.ui.theme.ObsidianBackground
 import java.io.File
 import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val ProfileCardOuterShape = RoundedCornerShape(28.dp)
 private val ProfileBannerShape = RoundedCornerShape(20.dp)
@@ -246,16 +261,6 @@ private fun ProfileCardMainContent(
     val bannerHeight = 148.dp
     val avatarSize = 88.dp
 
-    val defaultBannerGradient = remember(sectionTheme) {
-        Brush.linearGradient(
-            colors = listOf(
-                Color(0xFF0E684D),
-                sectionTheme.accentTint.copy(alpha = 0.88f),
-                Color(0xFF153B34)
-            )
-        )
-    }
-
     Column(
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -268,7 +273,7 @@ private fun ProfileCardMainContent(
                     .fillMaxWidth()
                     .height(bannerHeight)
                     .clip(ProfileBannerShape)
-                    .background(defaultBannerGradient)
+                    .background(ObsidianBackground)
                     .border(1.dp, sectionTheme.subtleBorder, ProfileBannerShape)
                     .clickable(onClick = onBannerClick)
                     .testTag("profile_card_banner"),
@@ -329,11 +334,26 @@ private fun ProfileCardMainContent(
                         )
                     }
                 } else {
+                    DefaultBannerGif(
+                        reducedMotion = reducedMotion,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0.0f to Color.Transparent,
+                                    0.60f to Color.Transparent,
+                                    1.0f to ObsidianBackground.copy(alpha = 0.45f)
+                                )
+                            )
+                    )
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(ObsidianBackground.copy(alpha = 0.56f))
-                            .border(1.dp, CrispText.copy(alpha = 0.28f), CircleShape)
+                            .background(ObsidianBackground.copy(alpha = 0.68f))
+                            .border(1.dp, CrispText.copy(alpha = 0.30f), CircleShape)
                             .padding(horizontal = 14.dp, vertical = 8.dp)
                             .testTag("profile_card_add_banner_chip"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -753,6 +773,84 @@ private fun FavoriteBannerPickerContent(
 }
 
 @Composable
+private fun DefaultBannerGif(
+    reducedMotion: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val decodedDrawable by produceState<Drawable?>(initialValue = null, context) {
+            value = withContext(Dispatchers.IO) {
+                runCatching {
+                    val source = ImageDecoder.createSource(context.resources, R.raw.default_profile_banner)
+                    ImageDecoder.decodeDrawable(source)
+                }.getOrNull()
+            }
+        }
+        val activeDrawable = decodedDrawable
+        if (activeDrawable != null) {
+            DisposableEffect(activeDrawable, reducedMotion) {
+                val anim = activeDrawable as? AnimatedImageDrawable
+                if (anim != null) {
+                    anim.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                    if (reducedMotion) anim.stop() else anim.start()
+                }
+                onDispose {
+                    anim?.stop()
+                }
+            }
+            AndroidView(
+                factory = { ctx ->
+                    ImageView(ctx).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        isClickable = false
+                        isFocusable = false
+                        setBackgroundColor(android.graphics.Color.parseColor("#06070A"))
+                        setImageDrawable(activeDrawable)
+                    }
+                },
+                update = { view ->
+                    if (view.drawable !== activeDrawable) {
+                        view.setImageDrawable(activeDrawable)
+                    }
+                    val anim = activeDrawable as? AnimatedImageDrawable
+                    if (anim != null) {
+                        if (reducedMotion) {
+                            anim.stop()
+                        } else if (!anim.isRunning) {
+                            anim.start()
+                        }
+                    }
+                },
+                modifier = modifier.background(Color(0xFF06070A))
+            )
+            return
+        }
+    }
+
+    val fallbackBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = null, context) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                context.resources.openRawResource(R.raw.default_profile_banner).use { stream ->
+                    BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                }
+            }.getOrNull()
+        }
+    }
+    val bmp = fallbackBitmap
+    if (bmp != null) {
+        Image(
+            bitmap = bmp,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = modifier.background(Color(0xFF06070A))
+        )
+    } else {
+        Box(modifier = modifier.background(Color(0xFF06070A)))
+    }
+}
+
+@Composable
 private fun SwipeToSaveSharePill(
     resetKey: Boolean,
     isSaving: Boolean,
@@ -771,7 +869,10 @@ private fun SwipeToSaveSharePill(
     val pillHeight = 54.dp
     val knobPadding = 4.dp
     val knobSize = pillHeight - (knobPadding * 2)
+    val knobSizePx = with(density) { knobSize.toPx() }
+    val knobPaddingPx = with(density) { knobPadding.toPx() }
 
+    var pillWidthPx by remember(resetKey) { mutableIntStateOf(0) }
     var isCompleted by remember(resetKey) { mutableStateOf(false) }
     var isActivelyDragging by remember(resetKey) { mutableStateOf(false) }
     var dragKnobOffsetPx by remember(resetKey) { mutableFloatStateOf(0f) }
@@ -784,11 +885,10 @@ private fun SwipeToSaveSharePill(
         animKnobOffsetPx.snapTo(0f)
     }
 
-    // Smoothly reset after save & share completes so the user can swipe again later
+    // Return knob smoothly to 0f BEFORE swapping label back to promptText so text & knob never overlap
     LaunchedEffect(isCompleted, isSaving) {
         if (isCompleted && !isSaving) {
             delay(1400L)
-            isCompleted = false
             dragKnobOffsetPx = 0f
             if (latestReducedMotion) {
                 animKnobOffsetPx.snapTo(0f)
@@ -801,6 +901,7 @@ private fun SwipeToSaveSharePill(
                     )
                 )
             }
+            isCompleted = false
         }
     }
 
@@ -823,12 +924,16 @@ private fun SwipeToSaveSharePill(
         sectionTheme.subtleBorder.copy(alpha = 0.7f)
     }
 
+    val maxTravelPx = (pillWidthPx - knobSizePx - (knobPaddingPx * 2f)).coerceAtLeast(1f)
+    val currentKnobOffset = if (isActivelyDragging) dragKnobOffsetPx else animKnobOffsetPx.value
+    val dragProgress = (currentKnobOffset / maxTravelPx).coerceIn(0f, 1f)
+    val promptAlpha = if (isCompleted) 1f else (1f - dragProgress * 1.45f).coerceIn(0f, 1f)
+
     Box(
         modifier = modifier
             .height(pillHeight)
+            .onSizeChanged { pillWidthPx = it.width }
             .pointerInput(resetKey, knobSize) {
-                val knobSizePx = with(density) { knobSize.toPx() }
-                val knobPaddingPx = with(density) { knobPadding.toPx() }
                 val knobHalfPx = knobSizePx * 0.5f
                 val dragSlopPx = with(density) { 6.dp.toPx() }
                 val catchUpDistancePx = with(density) { 26.dp.toPx() }
@@ -840,7 +945,7 @@ private fun SwipeToSaveSharePill(
                     )
                     if (isCompleted || isSaving) return@awaitEachGesture
 
-                    val maxTravelPx = (size.width - knobSizePx - (knobPaddingPx * 2f)).coerceAtLeast(1f)
+                    val travelPx = (size.width - knobSizePx - (knobPaddingPx * 2f)).coerceAtLeast(1f)
                     val startX = down.position.x
                     val startedOnKnob = startX <= (knobSizePx + knobPaddingPx * 3f)
                     var totalDragX = 0f
@@ -876,17 +981,17 @@ private fun SwipeToSaveSharePill(
 
                         if (axisLocked == true && !completedDuringGesture) {
                             change.consume()
-                            val rawDragOffset = totalDragX.coerceIn(0f, maxTravelPx)
+                            val rawDragOffset = totalDragX.coerceIn(0f, travelPx)
                             val nextOffset = if (startedOnKnob) {
                                 rawDragOffset
                             } else {
-                                val pointerTarget = (change.position.x - knobHalfPx).coerceIn(0f, maxTravelPx)
+                                val pointerTarget = (change.position.x - knobHalfPx).coerceIn(0f, travelPx)
                                 val blend = (totalDragX / catchUpDistancePx).coerceIn(0f, 1f)
                                 maxOf(rawDragOffset, pointerTarget * blend)
                             }
                             dragKnobOffsetPx = nextOffset
 
-                            if (nextOffset >= maxTravelPx * 0.82f) {
+                            if (nextOffset >= travelPx * 0.82f) {
                                 completedDuringGesture = true
                                 isCompleted = true
                                 isActivelyDragging = false
@@ -894,10 +999,10 @@ private fun SwipeToSaveSharePill(
                                 scope.launch {
                                     animKnobOffsetPx.snapTo(nextOffset)
                                     if (latestReducedMotion) {
-                                        animKnobOffsetPx.snapTo(maxTravelPx)
+                                        animKnobOffsetPx.snapTo(travelPx)
                                     } else {
                                         animKnobOffsetPx.animateTo(
-                                            targetValue = maxTravelPx,
+                                            targetValue = travelPx,
                                             animationSpec = tween(140)
                                         )
                                     }
@@ -939,18 +1044,18 @@ private fun SwipeToSaveSharePill(
             text = if (isCompleted) doneText else promptText,
             style = MaterialTheme.typography.labelLarge.copy(
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 0.5.sp,
-                fontSize = 13.sp
+                letterSpacing = 0.25.sp,
+                fontSize = 11.5.sp
             ),
             color = if (isCompleted) sectionTheme.onAccentFill else CrispText.copy(alpha = 0.94f),
+            textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
+                .fillMaxWidth()
                 .align(Alignment.Center)
-                .padding(
-                    start = if (isCompleted) 14.dp else knobSize + 14.dp,
-                    end = if (isCompleted) knobSize + 14.dp else 14.dp
-                )
+                .padding(horizontal = knobSize + 10.dp)
+                .graphicsLayer { alpha = promptAlpha }
         )
 
         Box(
@@ -958,11 +1063,7 @@ private fun SwipeToSaveSharePill(
                 .padding(start = knobPadding)
                 .size(knobSize)
                 .graphicsLayer {
-                    translationX = if (isActivelyDragging) {
-                        dragKnobOffsetPx
-                    } else {
-                        animKnobOffsetPx.value
-                    }
+                    translationX = currentKnobOffset
                 }
                 .clip(CircleShape)
                 .background(if (isCompleted) sectionTheme.onAccentFill else CrispText),

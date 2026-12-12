@@ -54,6 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,6 +73,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -514,7 +516,10 @@ private fun SwipeToRegisterPill(
     val pillHeight = 54.dp
     val knobPadding = 4.dp
     val knobSize = pillHeight - (knobPadding * 2)
+    val knobSizePx = with(density) { knobSize.toPx() }
+    val knobPaddingPx = with(density) { knobPadding.toPx() }
 
+    var pillWidthPx by remember(resetKey) { mutableIntStateOf(0) }
     var isCompleted by remember(resetKey) { mutableStateOf(false) }
     var isActivelyDragging by remember(resetKey) { mutableStateOf(false) }
     var dragKnobOffsetPx by remember(resetKey) { mutableFloatStateOf(0f) }
@@ -567,12 +572,16 @@ private fun SwipeToRegisterPill(
         else -> ObsidianBackground
     }
 
+    val maxTravelPx = (pillWidthPx - knobSizePx - (knobPaddingPx * 2f)).coerceAtLeast(1f)
+    val currentKnobOffset = if (isActivelyDragging) dragKnobOffsetPx else animKnobOffsetPx.value
+    val dragProgress = (currentKnobOffset / maxTravelPx).coerceIn(0f, 1f)
+    val promptAlpha = if (isCompleted) 1f else (1f - dragProgress * 1.45f).coerceIn(0f, 1f)
+
     Box(
         modifier = modifier
             .height(pillHeight)
+            .onSizeChanged { pillWidthPx = it.width }
             .pointerInput(resetKey, knobSize) {
-                val knobSizePx = with(density) { knobSize.toPx() }
-                val knobPaddingPx = with(density) { knobPadding.toPx() }
                 val knobHalfPx = knobSizePx * 0.5f
                 val dragSlopPx = with(density) { 6.dp.toPx() }
                 val catchUpDistancePx = with(density) { 26.dp.toPx() }
@@ -584,7 +593,7 @@ private fun SwipeToRegisterPill(
                     )
                     if (isCompleted) return@awaitEachGesture
 
-                    val maxTravelPx = (size.width - knobSizePx - (knobPaddingPx * 2f)).coerceAtLeast(1f)
+                    val travelPx = (size.width - knobSizePx - (knobPaddingPx * 2f)).coerceAtLeast(1f)
                     val startX = down.position.x
                     val startedOnKnob = startX <= (knobSizePx + knobPaddingPx * 3f)
                     var totalDragX = 0f
@@ -622,17 +631,17 @@ private fun SwipeToRegisterPill(
 
                         if (axisLocked == true && !completedDuringGesture) {
                             change.consume()
-                            val rawDragOffset = totalDragX.coerceIn(0f, maxTravelPx)
+                            val rawDragOffset = totalDragX.coerceIn(0f, travelPx)
                             val nextOffset = if (startedOnKnob) {
                                 rawDragOffset
                             } else {
-                                val pointerTarget = (change.position.x - knobHalfPx).coerceIn(0f, maxTravelPx)
+                                val pointerTarget = (change.position.x - knobHalfPx).coerceIn(0f, travelPx)
                                 val blend = (totalDragX / catchUpDistancePx).coerceIn(0f, 1f)
                                 maxOf(rawDragOffset, pointerTarget * blend)
                             }
                             dragKnobOffsetPx = nextOffset
 
-                            if (nextOffset >= maxTravelPx * 0.82f) {
+                            if (nextOffset >= travelPx * 0.82f) {
                                 if (latestCanSubmit) {
                                     completedDuringGesture = true
                                     isCompleted = true
@@ -641,10 +650,10 @@ private fun SwipeToRegisterPill(
                                     scope.launch {
                                         animKnobOffsetPx.snapTo(nextOffset)
                                         if (latestReducedMotion) {
-                                            animKnobOffsetPx.snapTo(maxTravelPx)
+                                            animKnobOffsetPx.snapTo(travelPx)
                                         } else {
                                             animKnobOffsetPx.animateTo(
-                                                targetValue = maxTravelPx,
+                                                targetValue = travelPx,
                                                 animationSpec = tween(140)
                                             )
                                         }
@@ -691,17 +700,18 @@ private fun SwipeToRegisterPill(
             text = if (isCompleted) doneText else promptText,
             style = MaterialTheme.typography.labelLarge.copy(
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 0.3.sp
+                letterSpacing = 0.25.sp,
+                fontSize = 12.5.sp
             ),
             color = if (isCompleted) sectionTheme.onAccentFill else sectionTheme.primaryText,
+            textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
+                .fillMaxWidth()
                 .align(Alignment.Center)
-                .padding(
-                    start = if (isCompleted) 14.dp else knobSize + 14.dp,
-                    end = if (isCompleted) knobSize + 14.dp else 14.dp
-                )
+                .padding(horizontal = knobSize + 10.dp)
+                .graphicsLayer { alpha = promptAlpha }
         )
 
         Box(
@@ -709,11 +719,7 @@ private fun SwipeToRegisterPill(
                 .padding(start = knobPadding)
                 .size(knobSize)
                 .graphicsLayer {
-                    translationX = if (isActivelyDragging) {
-                        dragKnobOffsetPx
-                    } else {
-                        animKnobOffsetPx.value
-                    }
+                    translationX = currentKnobOffset
                 }
                 .clip(CircleShape)
                 .background(knobColor),
