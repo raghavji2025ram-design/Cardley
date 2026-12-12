@@ -117,6 +117,39 @@ jobs:
               ;;
           esac
           echo "Verified debug APK: ${EXPECTED_APK}"
+      - name: Sign APK with release keystore
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          RELEASE_KEY_PATH="$RUNNER_TEMP/my-release-key.jks"
+
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$RELEASE_KEY_PATH"
+
+          BUILD_TOOLS_DIR="$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -maxdepth 2 -name "zipalign" -printf '%h\n' | sort -V | tail -n 1)"
+          ZIPALIGN_BIN="${BUILD_TOOLS_DIR}/zipalign"
+          APKSIGNER_BIN="${BUILD_TOOLS_DIR}/apksigner"
+
+          ALIGNED_APK="$RUNNER_TEMP/aligned-app.apk"
+          "$ZIPALIGN_BIN" -f -p 4 "$APK_PATH" "$ALIGNED_APK"
+          mv "$ALIGNED_APK" "$APK_PATH"
+
+          "$APKSIGNER_BIN" sign \
+            --ks "$RELEASE_KEY_PATH" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass "env:KEYSTORE_PASSWORD" \
+            --key-pass "env:KEY_PASSWORD" \
+            --out "$ALIGNED_APK" \
+            "$APK_PATH"
+          mv "$ALIGNED_APK" "$APK_PATH"
+
+          "$APKSIGNER_BIN" verify --print-certs "$APK_PATH"
+          rm -f "$RELEASE_KEY_PATH"
 
       - name: Upload debug APK artifact
         id: upload_artifact
